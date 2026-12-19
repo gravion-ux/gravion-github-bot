@@ -1,6 +1,6 @@
 # Changelog
 
-## v3.0.0-rc.1 — 2026-12-19 (release candidate, not yet released)
+## v3.0.0 — 2026-12-19
 
 - Security: SSRF provider-URL validation, prompt-injection detection, untrusted-content wrapping, expanded secret redaction and sensitive paths.
 - Review: profiles, adjudication, scoring, finding classification, exact added-line validation helpers.
