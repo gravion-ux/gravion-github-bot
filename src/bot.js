@@ -1,6 +1,6 @@
 'use strict';
 
-// Gravion Bot v2.0 — serverless GitHub automation. Contributor code is never executed.
+// Gravion Bot v2.1 — serverless GitHub automation. Contributor code is never executed.
 const { loadConfig } = require('./config');
 const { triageIssue } = require('./triage');
 const { reviewPullRequest } = require('./review');
@@ -215,17 +215,23 @@ async function sweep({ github, context, core }, config, allowOwner) {
   const { owner, repo } = context.repo;
   const repoName = `${owner}/${repo}`;
   const maxItems = config.limits.maxSweepItems;
-  const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'all', sort: 'updated', direction: 'desc', per_page: maxItems });
   let greeted = 0;
-  for (const pr of prs.slice(0, maxItems)) {
-    if (shouldSkip(pr.user?.login, allowOwner, owner)) continue;
-    if (pr.state === 'open') {
-      const first = await isFirstContribution(github, owner, repo, pr.user.login);
-      const size = await applySizeLabel(github, owner, repo, pr);
-      if (await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size))) greeted += 1;
-    } else if (pr.merged_at) {
-      const next = await findNextIssues(github, owner, repo);
-      if (await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next))) greeted += 1;
+  // Feature toggles gate the sweep too: disabled features must not greet,
+  // thank, label, or spend GitHub API calls on that work.
+  if (config.features.welcomes || config.features.labels) {
+    const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'all', sort: 'updated', direction: 'desc', per_page: maxItems });
+    for (const pr of prs.slice(0, maxItems)) {
+      if (shouldSkip(pr.user?.login, allowOwner, owner)) continue;
+      if (pr.state === 'open') {
+        const size = config.features.labels ? await applySizeLabel(github, owner, repo, pr) : null;
+        if (config.features.welcomes) {
+          const first = await isFirstContribution(github, owner, repo, pr.user.login);
+          if (await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size))) greeted += 1;
+        }
+      } else if (pr.merged_at && config.features.welcomes) {
+        const next = await findNextIssues(github, owner, repo);
+        if (await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next))) greeted += 1;
+      }
     }
   }
 
@@ -308,6 +314,7 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
     const pr = payload.pull_request;
     if (!pr.merged) return 'pr-closed-unmerged';
     if (shouldSkip(pr.user?.login, allowOwner, owner)) return 'skipped-merged';
+    if (!config.features.welcomes) return 'pr-merged-welcomes-disabled';
     const next = await findNextIssues(github, owner, repo);
     const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next));
     core.info(JSON.stringify({ event: 'pr_merged', pr: pr.number, posted }));
@@ -331,5 +338,5 @@ module.exports = {
   sizeLabel, isSecurityIssue, titleKeywords, staleBucket, isStale,
   welcomePrBody, welcomeIssueBody, staleBody, mergedBody, ciBody,
   alreadyCommented, commentOnce, applyExistingLabels, findSimilarIssues, findNextIssues,
-  applySizeLabel, run,
+  applySizeLabel, sweep, run,
 };

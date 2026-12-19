@@ -43,3 +43,26 @@
 Do **not** enable this across production repositories yet. First publish the bundle through a reviewed PR, pin the public action reference to the resulting commit SHA, and run a low-risk staging smoke test covering issue opened, PR opened/synchronize, CI workflow completion, scheduled sweep, and AI-provider timeout/failure behaviour. Keep AI disabled until the provider's data-sharing terms are approved.
 
 The existing repository `main` branch was not modified by this audit. This report describes the local release-candidate bundle only.
+
+## v2.1.0 production-readiness audit (19 December 2026)
+
+Branch `fix/production-readiness-v2-1`, prepared as a pull request; not merged, no release published.
+
+| Check | Result |
+|---|---|
+| Full repository inspection (README/AUDIT/UPGRADE_NOTES/action.yml/src/workflows/tests/package) | Done before editing |
+| Sweep feature-toggle bug | Confirmed and fixed: sweep ignored `features.welcomes`/`features.labels`; regression tests added |
+| `pull_request_target` opened/reopened/synchronize/closed | Added to live + example workflows; contributor code never checked out/executed |
+| Checkout hardening | Full-SHA pin (verified against upstream tag), default branch only, `persist-credentials: false`, `fetch-depth: 1`, `uses: ./` |
+| AI failure handling | 429 + `Retry-After`, timeout, 5xx, invalid/malformed JSON, keyword fallback, key never in errors — unit tested with mocks |
+| Duplicate AI review | Marker check moved before any provider call — regression tested |
+| Tests | 42/42 pass locally (`npm ci` + `npm test` + syntax checks) |
+| YAML/JSON validation | Parsed locally; workflow schema not validated by actionlint (not installed) |
+| Dependency audit | `npm audit`: 0 vulnerabilities (no runtime dependencies) |
+| Hardcoded credentials | None found by pattern scan of the tree |
+
+### Honest limitations
+
+- `pull_request_target` was observed blocked/failing at startup on some public repositories in December 2026. The scheduled sweep remains as fallback; instant PR greetings are therefore not guaranteed everywhere.
+- No live AI provider was called for v2.1.0. Provider behaviour is mock-tested only; do not treat any provider as production-ready without a staging smoke test.
+- Live GitHub Actions behaviour of the new event triggers is proven only after this PR's CI and a post-merge smoke test on a low-risk repository.

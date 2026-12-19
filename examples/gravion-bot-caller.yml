@@ -1,8 +1,21 @@
 name: Gravion Bot
 
+# Copy to .github/workflows/gravion-bot.yml in the target repository.
+#
+# SECURITY (pull_request_target): this event runs with a write token in the
+# base repository. Never add a checkout of the pull request head/fork and
+# never run contributor build or test scripts in this job. Gravion Bot only
+# calls GitHub APIs and reads bounded diffs through the API.
+#
+# Known limitation (observed Dec 2026): some public repositories see
+# pull_request_target runs blocked/failing at startup. Keep the scheduled
+# sweep below as the fallback; it greets/labels/thanks with a delay instead
+# of the bot silently doing nothing.
 on:
   issues:
     types: [opened]
+  pull_request_target:
+    types: [opened, reopened, synchronize, closed]
   workflow_run:
     workflows: ["CI"]
     types: [completed]
@@ -30,7 +43,10 @@ jobs:
       pull-requests: write
       actions: read
     steps:
-      # Public composite Action: no cross-repository checkout or PAT required.
+      # Production: pin to an immutable full commit SHA of a reviewed
+      # release, e.g. uses: gravion-ux/gravionbot@<40-char-commit-sha>
+      # A tag or @main can move; a full SHA cannot. Public composite
+      # Action: no cross-repository checkout or PAT required.
       - name: Run Gravion Bot
         uses: gravion-ux/gravionbot@main
         with:

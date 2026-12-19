@@ -17,7 +17,7 @@ inputs:
   ai-api-base-url:
     description: Optional compatible API base URL (HTTPS required).
     required: false
-    default: 
+    default: ''
   allow-owner:
     description: Allow processing events authored by the repository owner. Keep false in normal installations.
     required: false

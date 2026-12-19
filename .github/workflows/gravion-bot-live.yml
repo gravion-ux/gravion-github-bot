@@ -1,8 +1,17 @@
 name: Gravion Bot
 
+# pull_request_target runs in the base-repository context with a write token.
+# SECURITY: this workflow only runs trusted default-branch bot code and calls
+# GitHub APIs. It must NEVER check out github.event.pull_request.head.sha,
+# a fork ref, or run contributor build/test scripts.
+# Known limitation (observed Dec 2026): some public repositories see
+# pull_request_target runs blocked/failing at startup. The scheduled sweep
+# below is the fallback, so welcomes/labels/thanks still happen (delayed).
 on:
   issues:
     types: [opened]
+  pull_request_target:
+    types: [opened, reopened, synchronize, closed]
   workflow_run:
     workflows: ["CI"]
     types: [completed]
@@ -30,8 +39,15 @@ jobs:
       pull-requests: write
       actions: read
     steps:
+      # Trusted code only: the repository default branch, never the PR head.
+      - name: Checkout trusted default branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
       - name: Run Gravion Bot
-        uses: gravion-ux/gravionbot@main
+        uses: ./
         with:
           ai-api-key: ${{ secrets.GRAVION_AI_API_KEY }}
           ai-model: ${{ vars.GRAVION_AI_MODEL }}

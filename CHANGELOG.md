@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0 — Production Readiness
+
+- Automatic PR events: `pull_request_target` opened/reopened/synchronize/closed in the live and example caller workflows, with the scheduled sweep kept as fallback (some public repositories see `pull_request_target` blocked at startup — observed December 2026).
+- Fixed sweep feature toggles: `features.labels` controls size labels and `features.welcomes` controls PR welcomes and merged thank-you comments in the sweep and on the closed event; disabled features make no related GitHub API calls.
+- Secure live workflow: `actions/checkout` pinned to a verified full commit SHA, trusted default branch only, `persist-credentials: false`, `fetch-depth: 1`, local composite action via `uses: ./`. Contributor code is never checked out or executed.
+- AI hardening: rate-limit handling honoring `Retry-After`, timeout and invalid/malformed response handling, safe error messages that never include the API key, keyword fallback, and duplicate-review prevention before any provider call.
+- Tests expanded 30 → 42 with regression coverage for PR events, toggles, duplicates, AI failures, missing credentials, invalid config, GitHub API errors, and owner/bot exclusions.
+- `package-lock.json` added so `npm ci` works; package version 2.1.0.
+
 ## 2.0.0 — Gravion Intelligence Upgrade
 
 - Added optional compatible AI provider support with secure HTTPS transport, request timeouts, bounded retries, and structured JSON responses.

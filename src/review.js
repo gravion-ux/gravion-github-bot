@@ -151,6 +151,16 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
   if (!pr?.number || !pr.head?.sha) return { status: 'missing-pr-context' };
 
   try {
+    // Duplicate prevention runs before any provider call, so a repeated
+    // synchronize event cannot spend AI quota or post a second review.
+    const existingMarker = REVIEW_MARKER(pr.head.sha);
+    if (github.rest.pulls.listReviews) {
+      const reviewResult = github.paginate
+        ? await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 })
+        : (await github.rest.pulls.listReviews({ owner, repo, pull_number: pr.number, per_page: 100 })).data || [];
+      const reviews = Array.isArray(reviewResult) ? reviewResult : (reviewResult?.data || []);
+      if (reviews.some((review) => String(review.body || '').includes(existingMarker))) return { status: 'already-reviewed' };
+    }
     const fileResult = github.paginate
       ? await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 })
       : (await github.rest.pulls.listFiles({ owner, repo, pull_number: pr.number, per_page: 100 })).data || [];
@@ -178,14 +188,6 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     }
 
     const marker = REVIEW_MARKER(pr.head.sha);
-    if (github.rest.pulls.listReviews) {
-      const reviewResult = await github.paginate(github.rest.pulls.listReviews, {
-        owner, repo, pull_number: pr.number, per_page: 100,
-      });
-      const reviews = Array.isArray(reviewResult) ? reviewResult : (reviewResult?.data || []);
-      if (reviews.some((review) => String(review.body || '').includes(marker))) return { status: 'already-reviewed' };
-    }
-
     const body = renderReviewBody(pr.head.sha, analysis, risk, findings, filesSeen, available.length);
     const comments = findings.map((finding) => ({
       path: finding.path,
