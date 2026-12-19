@@ -1,23 +1,4 @@
 'use strict';
-const { validateProviderUrl } = require('./security');
-function backoffDelay(attempt, { baseMs = 350, maxMs = 8000, retryAfterMs = null, jitter = 0 } = {}) {
-  if (retryAfterMs != null && Number.isFinite(retryAfterMs)) return Math.min(maxMs, Math.max(0, retryAfterMs));
-  const exp = Math.min(maxMs, baseMs * 2 ** Math.max(0, attempt));
-  return Math.round(exp * (1 + Math.min(0.5, Math.max(0, jitter))));
-}
-function estimateTokens(text) { return Math.ceil(String(text || '').length / 4); }
-function createUsageLedger({ pricePer1kTokens = 0 } = {}) {
-  let calls = 0, inputTokens = 0, outputTokens = 0, failures = 0;
-  return {
-    record({ input = '', output = '', ok = true } = {}) {
-      calls += 1; if (!ok) failures += 1;
-      inputTokens += estimateTokens(input); outputTokens += estimateTokens(output);
-    },
-    snapshot() { const total = inputTokens + outputTokens;
-      return { calls, failures, inputTokens, outputTokens, totalTokens: total,
-        estimatedCost: Number(((total / 1000) * pricePer1kTokens).toFixed(6)) }; },
-  };
-}
 function validateFindingsResponse(data) {
   const errors = [];
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, errors: ['response is not an object'] };
@@ -31,18 +12,4 @@ function validateFindingsResponse(data) {
   }
   return { ok: errors.length === 0, errors };
 }
-function providerHealth({ baseUrl, model, apiKey } = {}) {
-  const url = validateProviderUrl(baseUrl || '');
-  return { configured: Boolean(model && apiKey), model: model || null, urlOk: url.ok, urlReason: url.reason || null,
-    host: url.host || null };
-}
-async function withFallback(providers, fn) {
-  const errors = [];
-  for (const provider of providers) {
-    try { return { provider, result: await fn(provider), errors }; }
-    catch (error) { errors.push({ provider, status: error?.status || null, category: error?.name || 'Error' });
-      if (error?.status && error.status < 500 && error.status !== 429) break; }
-  }
-  const err = new Error('All AI providers failed safely'); err.attempts = errors; throw err;
-}
-module.exports = { backoffDelay, estimateTokens, createUsageLedger, validateFindingsResponse, providerHealth, withFallback };
+module.exports = { validateFindingsResponse };

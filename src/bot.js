@@ -7,6 +7,9 @@ const { reviewPullRequest } = require('./review');
 const { diagnoseWorkflowRun } = require('./ci');
 const { handleCommand } = require('./commands');
 const { safeCommentText } = require('./security');
+const { dependencySummary, mergeConflictNotice, discussionWelcome, staleDecision, duplicateCandidates } = require('./automation');
+const { createLogger } = require('./observability');
+const { retrySafe } = require('./github-api');
 
 const OWNER = 'gravion-ux';
 const MARKERS = {
@@ -143,9 +146,11 @@ async function alreadyCommented(github, owner, repo, number, marker) {
 
 async function commentOnce(github, owner, repo, number, marker, body, options = {}) {
   if (options.dryRun) return true; // dry-run: report intended comment, post nothing
-  if (await alreadyCommented(github, owner, repo, number, marker)) return false;
-  await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
-  return true;
+  return retrySafe(async () => {
+    if (await alreadyCommented(github, owner, repo, number, marker)) return false;
+    await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+    return true;
+  }, { attempts: 3 });
 }
 
 async function isFirstContribution(github, owner, repo, user) {
@@ -174,7 +179,10 @@ async function findSimilarIssues(github, owner, repo, issue) {
   if (words.length < 2) return [];
   try {
     const response = await github.rest.search.issuesAndPullRequests({ q: `repo:${owner}/${repo} type:issue ${words.join(' ')}`, per_page: 5 });
-    return (response.data.items || []).filter((item) => item.number !== issue.number)
+    const items = (response.data.items || []).filter((item) => item.number !== issue.number);
+    const ranked = duplicateCandidates(issue, items, 0.2);
+    const byNumber = new Map(items.map((item) => [item.number, item]));
+    return (ranked.length ? ranked.map((r) => byNumber.get(r.number)) : items)
       .slice(0, 3).map((item) => ({ number: item.number, title: item.title }));
   } catch { return []; }
 }
@@ -247,7 +255,7 @@ async function sweep({ github, context, core }, config, allowOwner) {
       });
       for (const item of open.slice(0, maxItems)) {
         if (nudged >= config.limits.maxStaleRemindersPerSweep) break;
-        if (shouldSkip(item.user?.login, allowOwner, owner) || !isStale(item.updated_at, now, config.limits.staleDays)) continue;
+        if (shouldSkip(item.user?.login, allowOwner, owner) || staleDecision(item, now, config.limits.staleDays) === 'exempt' || !isStale(item.updated_at, now, config.limits.staleDays)) continue;
         const kind = item.pull_request ? 'pull request' : 'issue';
         if (await commentOnce(github, owner, repo, item.number, MARKERS.stale(staleBucket(now)), staleBody(item.user.login, kind, repoName, now, config.limits.staleDays), { dryRun: config.dryRun })) nudged += 1;
       }
@@ -267,6 +275,8 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
   const event = context.eventName;
   const payload = context.payload;
   const config = options.config || await loadConfig(github, owner, repo, core);
+  const log = createLogger({ sink: (line) => core.info(line), base: { repo: repoName, event } });
+  log.info('run_start', { action: payload.action || null });
 
   if (event === 'issues' && payload.action === 'opened') {
     const issue = payload.issue;
@@ -299,7 +309,22 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
 
   if (['pull_request', 'pull_request_target'].includes(event) && ['opened', 'reopened', 'synchronize'].includes(payload.action)) {
     const pr = payload.pull_request;
+    // Dependency PRs come from a bot actor; summarise them instead of skipping silently.
+    if (config.features.dependencySummaries && ['opened', 'reopened'].includes(payload.action)) {
+      const dep = dependencySummary(pr);
+      if (dep) {
+        const posted = await commentOnce(github, owner, repo, pr.number, '<!-- gravion-bot:dependency -->',
+          `<!-- gravion-bot:dependency -->\n${dep.body}\n\n— Gravion Bot`, { dryRun: config.dryRun });
+        log.info('dependency_summary', { pr: pr.number, posted, majorBump: dep.majorBump });
+        return 'dependency-pr';
+      }
+    }
     if (shouldSkip(pr.user?.login, allowOwner, owner)) return 'skipped-pr';
+    if (config.features.mergeConflictNotices) {
+      const conflict = mergeConflictNotice(pr);
+      if (conflict) await commentOnce(github, owner, repo, pr.number, `<!-- gravion-bot:conflict:${pr.head?.sha || ''} -->`,
+        `<!-- gravion-bot:conflict:${pr.head?.sha || ''} -->\n${conflict}\n\n— Gravion Bot`, { dryRun: config.dryRun });
+    }
     const size = (config.features.labels && !config.dryRun) ? await applySizeLabel(github, owner, repo, pr) : null;
     if (config.features.welcomes && ['opened', 'reopened'].includes(payload.action)) {
       const first = await isFirstContribution(github, owner, repo, pr.user.login);
@@ -341,7 +366,16 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
     return result.status === 'published' ? 'ci' : `ci-${result.status}`;
   }
 
-  core.info(`No action configured for ${event}/${payload.action || ''}`);
+  if (event === 'discussion' && payload.action === 'created' && config.features.discussions) {
+    const d = payload.discussion;
+    if (shouldSkip(d?.user?.login, allowOwner, owner)) return 'skipped-discussion';
+    // Discussions use GraphQL; without it, log honestly instead of faking a post.
+    if (!github.graphql || !d?.node_id) { log.warn('discussion_no_graphql', {}); return 'discussion-unsupported'; }
+    await github.graphql('mutation($id:ID!,$body:String!){addDiscussionComment(input:{discussionId:$id,body:$body}){comment{id}}}',
+      { id: d.node_id, body: discussionWelcome(d.user.login) });
+    return 'discussion';
+  }
+  log.info('noop', { action: payload.action || null });
   return 'noop';
 }
 

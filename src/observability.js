@@ -32,12 +32,4 @@ function createLogger({ sink = (line) => console.log(line), base = {} } = {}) {
   return { info: (e, f) => emit('info', e, f), warn: (e, f) => emit('warn', e, f),
     error: (e, err, f = {}) => emit('error', e, { ...f, errorCategory: categorizeError(err), error: safeField(err?.message || err) }) };
 }
-function createMetrics() {
-  const counters = new Map();
-  return {
-    inc(name, by = 1) { counters.set(name, (counters.get(name) || 0) + by); },
-    get(name) { return counters.get(name) || 0; },
-    snapshot() { return Object.fromEntries([...counters.entries()].sort()); },
-  };
-}
-module.exports = { categorizeError, createLogger, createMetrics, safeField };
+module.exports = { categorizeError, createLogger, safeField };

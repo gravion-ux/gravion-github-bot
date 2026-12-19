@@ -57,3 +57,7 @@
 ## 1.x — Community Helper
 
 - Contributor welcomes, keyword label suggestions, first-contribution greetings, merge thank-you comments, stale reminders, PR size labels, duplicate issue hints, and CI summaries.
+
+## Unreleased
+
+- Useful-only audit (see PR): dead code removed, useful modules wired into runtime.
