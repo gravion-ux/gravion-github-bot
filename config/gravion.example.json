@@ -7,7 +7,15 @@
     "aiIssueTriage": true,
     "aiPullRequestReview": true,
     "ciDiagnosis": true,
-    "securityScan": true
+    "securityScan": true,
+    "commands": true,
+    "dependencySummaries": true,
+    "mergeConflictNotices": true,
+    "changelog": false,
+    "repoHealth": false,
+    "duplicateIssueHints": true,
+    "discussions": true,
+    "reviewCoverage": false
   },
   "limits": {
     "staleDays": 21,
@@ -21,7 +29,9 @@
   "review": {
     "minimumConfidence": 0.78,
     "verifyFindings": true,
-    "includeLowSeverity": false
+    "includeLowSeverity": false,
+    "profile": "balanced",
+    "adjudication": false
   },
   "dryRun": false
 }
