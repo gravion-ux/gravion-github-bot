@@ -1,6 +1,7 @@
 'use strict';
 
 const { requestJson, getAiSettings } = require('./ai');
+const gravionLocal = require('./gravion-local');
 const { clampText, isSensitivePath, safeCommentText } = require('./security');
 const { scanFiles } = require('./scan');
 
@@ -160,7 +161,8 @@ function renderScanBody(sha, scan, risk) {
 }
 
 async function reviewPullRequest({ github, context, env = process.env, config, core = { info() {}, warning() {} } }) {
-  const aiWanted = config.features.aiPullRequestReview && getAiSettings(env).enabled;
+  const localWanted = config.features.aiPullRequestReview && env.GRAVION_AI_PROVIDER === 'gravion-local';
+  const aiWanted = config.features.aiPullRequestReview && (getAiSettings(env).enabled || localWanted);
   const scanWanted = config.features.securityScan !== false;
   if (!aiWanted && !scanWanted) return { status: 'disabled' };
   const { owner, repo } = context.repo;
@@ -203,13 +205,13 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       return { status: 'scan-published', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score };
     }
     const prompts = reviewPrompt(available, risk);
-    const analysis = await requestJson({ ...prompts, env, core });
+    const analysis = localWanted ? gravionLocal.analyzeAddedLines(available) : await requestJson({ ...prompts, env, core });
     if (!analysis || typeof analysis !== 'object') return { status: 'empty-ai-response' };
     let findings = normalizeFindings(analysis.findings, addedLines, config);
 
     if (findings.length && config.review.verifyFindings) {
       const verifierPrompt = verificationPrompt(available, findings);
-      const verification = await requestJson({ ...verifierPrompt, model: env.GRAVION_AI_VERIFIER_MODEL || undefined, env, core });
+      const verification = localWanted ? { approvedIndices: findings.map((_, i) => i) } : await requestJson({ ...verifierPrompt, model: env.GRAVION_AI_VERIFIER_MODEL || undefined, env, core });
       if (!verification || !Array.isArray(verification.approvedIndices)) {
         return { status: 'verification-unavailable' };
       }

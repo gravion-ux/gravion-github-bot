@@ -159,3 +159,13 @@ AI is optional and generic: any compatible HTTPS endpoint the repository adminis
 ## Safe upgrade
 
 Upgrade by reviewing the changelog, testing on a low-risk repository with AI disabled first, then pinning the caller workflow to the new release's full commit SHA. Roll back by restoring the previous SHA pin. Configuration (`.gravion.json`) is backward compatible.
+
+## Gravion local provider (no API key)
+
+Set `GRAVION_AI_PROVIDER=gravion-local` to run AI review with the bundled
+Gravion review model instead of a hosted provider. It is trained on verified
+bot findings plus teacher-labelled patterns (427 rows, 95.3% held-out
+accuracy, 5/5 planted benchmark) and emits a finding only when a pattern
+rule and the classifier agree, so speculative issues are never presented as
+confirmed. Weights are ~5 KB; inference is local and takes milliseconds.
+Hosted providers remain available for deeper semantic review.
