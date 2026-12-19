@@ -140,7 +140,8 @@ async function alreadyCommented(github, owner, repo, number, marker) {
   return comments.some((comment) => (comment.body || '').includes(marker));
 }
 
-async function commentOnce(github, owner, repo, number, marker, body) {
+async function commentOnce(github, owner, repo, number, marker, body, options = {}) {
+  if (options.dryRun) return true; // dry-run: report intended comment, post nothing
   if (await alreadyCommented(github, owner, repo, number, marker)) return false;
   await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
   return true;
@@ -221,16 +222,17 @@ async function sweep({ github, context, core }, config, allowOwner) {
   if (config.features.welcomes || config.features.labels) {
     const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'all', sort: 'updated', direction: 'desc', per_page: maxItems });
     for (const pr of prs.slice(0, maxItems)) {
+      if (greeted >= (config.limits.maxCommentsPerRun || 10)) break;
       if (shouldSkip(pr.user?.login, allowOwner, owner)) continue;
       if (pr.state === 'open') {
-        const size = config.features.labels ? await applySizeLabel(github, owner, repo, pr) : null;
+        const size = (config.features.labels && !config.dryRun) ? await applySizeLabel(github, owner, repo, pr) : null;
         if (config.features.welcomes) {
           const first = await isFirstContribution(github, owner, repo, pr.user.login);
-          if (await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size))) greeted += 1;
+          if (await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size), { dryRun: config.dryRun })) greeted += 1;
         }
       } else if (pr.merged_at && config.features.welcomes) {
         const next = await findNextIssues(github, owner, repo);
-        if (await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next))) greeted += 1;
+        if (await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next), { dryRun: config.dryRun })) greeted += 1;
       }
     }
   }
@@ -246,7 +248,7 @@ async function sweep({ github, context, core }, config, allowOwner) {
         if (nudged >= config.limits.maxStaleRemindersPerSweep) break;
         if (shouldSkip(item.user?.login, allowOwner, owner) || !isStale(item.updated_at, now, config.limits.staleDays)) continue;
         const kind = item.pull_request ? 'pull request' : 'issue';
-        if (await commentOnce(github, owner, repo, item.number, MARKERS.stale(staleBucket(now)), staleBody(item.user.login, kind, repoName, now, config.limits.staleDays))) nudged += 1;
+        if (await commentOnce(github, owner, repo, item.number, MARKERS.stale(staleBucket(now)), staleBody(item.user.login, kind, repoName, now, config.limits.staleDays), { dryRun: config.dryRun })) nudged += 1;
       }
     } catch (error) {
       core.warning?.(`Stale reminder sweep was skipped: ${String(error.message || error).slice(0, 160)}`);
@@ -279,7 +281,7 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
         } else {
           labels = labelSuggestions(issue.title, issue.body).filter((label) => availableLabels.some((item) => item.name.toLowerCase() === label));
         }
-        if (config.features.labels) await applyExistingLabels(github, owner, repo, issue.number, labels, availableLabels);
+        if (config.features.labels && !config.dryRun) await applyExistingLabels(github, owner, repo, issue.number, labels, availableLabels);
       } catch (error) {
         core.warning?.(`Issue label triage skipped: ${String(error.message || error).slice(0, 150)}`);
       }
@@ -288,7 +290,7 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
     const security = isSecurityIssue(issue.title, issue.body) || triage.securityConcern === true;
     const body = welcomeIssueBody(issue.user.login, labels, repoName, { ...triage, similar, security });
     const posted = config.features.welcomes
-      ? await commentOnce(github, owner, repo, issue.number, MARKERS.welcomeIssue, body)
+      ? await commentOnce(github, owner, repo, issue.number, MARKERS.welcomeIssue, body, { dryRun: config.dryRun })
       : false;
     core.info(JSON.stringify({ event: 'issue_triaged', issue: issue.number, posted, labels: labels.length, source: triage.source || 'keywords' }));
     return 'issue';
@@ -297,13 +299,13 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
   if (['pull_request', 'pull_request_target'].includes(event) && ['opened', 'reopened', 'synchronize'].includes(payload.action)) {
     const pr = payload.pull_request;
     if (shouldSkip(pr.user?.login, allowOwner, owner)) return 'skipped-pr';
-    const size = config.features.labels ? await applySizeLabel(github, owner, repo, pr) : null;
+    const size = (config.features.labels && !config.dryRun) ? await applySizeLabel(github, owner, repo, pr) : null;
     if (config.features.welcomes && ['opened', 'reopened'].includes(payload.action)) {
       const first = await isFirstContribution(github, owner, repo, pr.user.login);
-      const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size));
+      const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size), { dryRun: config.dryRun });
       core.info(JSON.stringify({ event: 'pr_welcome', pr: pr.number, posted, first, size: size?.name || null }));
     }
-    if (config.features.aiPullRequestReview) {
+    if (config.features.aiPullRequestReview || config.features.securityScan !== false) {
       const result = await reviewPullRequest({ github, context, env, config, core });
       core.info(JSON.stringify({ event: 'pr_ai_review', pr: pr.number, ...result }));
     }
@@ -316,7 +318,7 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
     if (shouldSkip(pr.user?.login, allowOwner, owner)) return 'skipped-merged';
     if (!config.features.welcomes) return 'pr-merged-welcomes-disabled';
     const next = await findNextIssues(github, owner, repo);
-    const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next));
+    const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next), { dryRun: config.dryRun });
     core.info(JSON.stringify({ event: 'pr_merged', pr: pr.number, posted }));
     return 'pr-merged';
   }

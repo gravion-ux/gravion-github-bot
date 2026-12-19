@@ -1,6 +1,6 @@
 {
   "name": "gravionbot",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": false,
   "description": "Configurable, safety-first GitHub community automation with optional AI triage and verified pull request reviews.",
   "license": "MIT",
@@ -9,6 +9,6 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node --check src/ai.js && node --check src/bot.js && node --check src/ci.js && node --check src/config.js && node --check src/review.js && node --check src/security.js && node --check src/triage.js && npm test"
+    "check": "node --check src/ai.js && node --check src/bot.js && node --check src/ci.js && node --check src/config.js && node --check src/review.js && node --check src/scan.js && node --check src/security.js && node --check src/triage.js && npm test"
   }
 }

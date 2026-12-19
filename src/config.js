@@ -7,6 +7,7 @@ const LIMIT_CAPS = Object.freeze({
   maxReviewFiles: 50,
   maxDiffChars: 100000,
   maxInlineFindings: 20,
+  maxCommentsPerRun: 50,
 });
 
 const DEFAULT_CONFIG = Object.freeze({
@@ -18,7 +19,9 @@ const DEFAULT_CONFIG = Object.freeze({
     aiIssueTriage: true,
     aiPullRequestReview: true,
     ciDiagnosis: true,
+    securityScan: true,
   }),
+  dryRun: false,
   limits: Object.freeze({
     staleDays: 21,
     maxStaleRemindersPerSweep: 3,
@@ -26,6 +29,7 @@ const DEFAULT_CONFIG = Object.freeze({
     maxReviewFiles: 30,
     maxDiffChars: 28000,
     maxInlineFindings: 8,
+    maxCommentsPerRun: 10,
   }),
   review: Object.freeze({
     minimumConfidence: 0.78,
@@ -53,7 +57,8 @@ function mergeConfig(input = {}) {
   }
   if (typeof source.review?.verifyFindings === 'boolean') review.verifyFindings = source.review.verifyFindings;
   if (typeof source.review?.includeLowSeverity === 'boolean') review.includeLowSeverity = source.review.includeLowSeverity;
-  return { version: 1, features, limits, review };
+  const dryRun = typeof source.dryRun === 'boolean' ? source.dryRun : false;
+  return { version: 1, features, limits, review, dryRun };
 }
 
 async function loadConfig(github, owner, repo, core = { info() {}, warning() {} }) {
