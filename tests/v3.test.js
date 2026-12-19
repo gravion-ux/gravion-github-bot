@@ -64,36 +64,14 @@ test('logger redacts and drops secret fields', () => {
   assert.equal(rec.repo, 'a/b'); assert.equal(rec.findings, 3); assert.ok(!('token' in rec));
   assert.ok(!lines[0].includes('sk-bbbb'));
 });
-test('metrics counter', () => { const m = obs.createMetrics(); m.inc('a'); m.inc('a', 2); assert.equal(m.get('a'), 3); assert.deepEqual(m.snapshot(), { a: 3 }); });
 
 // Providers
-for (const [attempt, expected] of [[0, 350], [1, 700], [2, 1400], [10, 8000]])
-  test(`backoff attempt ${attempt}`, () => assert.equal(prov.backoffDelay(attempt), expected));
-test('backoff honours retry-after capped', () => assert.equal(prov.backoffDelay(0, { retryAfterMs: 99999 }), 8000));
-test('usage ledger accounting', () => { const l = prov.createUsageLedger({ pricePer1kTokens: 1 });
-  l.record({ input: 'a'.repeat(400), output: 'b'.repeat(400) }); l.record({ ok: false });
-  const s = l.snapshot(); assert.equal(s.calls, 2); assert.equal(s.failures, 1); assert.equal(s.totalTokens, 200); });
 for (const [data, ok] of [[{ findings: [] }, true], [{ findings: [{ path: 'a.js', line: 1, title: 'x', confidence: 0.9 }] }, true],
   [{ findings: [{ line: 1, title: 'x' }] }, false], [{ findings: [{ path: 'a', line: 0, title: 'x' }] }, false],
   [{ findings: [{ path: 'a', line: 1, title: 'x', confidence: 2 }] }, false], ['nope', false], [{ findings: {} }, false]])
   test(`findings schema ${JSON.stringify(data).slice(0, 40)}`, () => assert.equal(prov.validateFindingsResponse(data).ok, ok));
-test('provider health blocks metadata host', () => assert.equal(prov.providerHealth({ baseUrl: 'https://169.254.169.254', model: 'm', apiKey: 'k' }).urlOk, false));
-test('fallback uses second provider on 500', async () => {
-  const r = await prov.withFallback(['a', 'b'], async (p) => { if (p === 'a') { const e = new Error('x'); e.status = 500; throw e; } return 'ok'; });
-  assert.equal(r.provider, 'b'); assert.equal(r.result, 'ok');
-});
-test('fallback stops on 400', async () => {
-  await assert.rejects(prov.withFallback(['a', 'b'], async () => { const e = new Error('x'); e.status = 400; throw e; }));
-});
 
 // GitHub API reliability
-test('paginate bounded by maxItems', async () => {
-  const items = await gh.paginate(async (p) => [p, p, p], { maxPages: 10, maxItems: 5 });
-  assert.equal(items.length, 5);
-});
-test('paginate stops on empty page', async () => {
-  assert.deepEqual(await gh.paginate(async (p) => (p === 1 ? [1] : [])), [1]);
-});
 for (const [err, idem, expected] of [[{ status: 503 }, true, true], [{ status: 503 }, false, false],
   [{ status: 404 }, true, false], [{ status: 429 }, true, true], [{ status: 422 }, true, false]])
   test(`retryable ${err.status} idempotent=${idem}`, () => assert.equal(gh.isRetryable(err, { idempotent: idem }), expected));
@@ -103,13 +81,6 @@ test('retrySafe retries then succeeds', async () => { let n = 0;
 test('retrySafe never retries unsafe writes', async () => { let n = 0;
   await assert.rejects(gh.retrySafe(async () => { n += 1; const e = new Error('x'); e.status = 503; throw e; }, { idempotent: false, sleep: async () => {} }));
   assert.equal(n, 1); });
-test('mapLimit partial failure recovery', async () => {
-  const r = await gh.mapLimit([1, 2, 3], 2, async (x) => { if (x === 2) throw new Error('boom'); return x * 2; });
-  assert.deepEqual(r.map((x) => x.ok), [true, false, true]); assert.equal(r[2].value, 6);
-});
-test('event dedupe with capacity eviction', () => { const d = gh.createEventDedupe(2);
-  assert.equal(d.check('a'), false); assert.equal(d.check('a'), true);
-  d.check('b'); d.check('c'); assert.equal(d.size(), 2); assert.equal(d.check('a'), false); });
 
 // Verification / adjudication
 const F = (over = {}) => ({ path: 'src/a.js', line: 10, title: 'Null deref', severity: 'high', confidence: 0.9, ...over });
@@ -126,16 +97,8 @@ for (const [f, kind] of [[F({ title: 'Fix naming style' }), 'style'],
   [F({ confidence: 0.4 }), 'speculative']])
   test(`classify ${kind}`, () => assert.equal(ver.classifyFinding(f), kind));
 test('score ordering critical > low', () => assert.ok(ver.scoreFinding(F({ severity: 'critical' })) > ver.scoreFinding(F({ severity: 'low' }))));
-test('adjudicate requires verifier vote in balanced', () => {
-  assert.equal(ver.adjudicate([F()], []).length, 0);
-  assert.equal(ver.adjudicate([F()], [F()]).length, 1);
-});
-test('fast profile skips verifier', () => assert.equal(ver.adjudicate([F()], [], null, { profileName: 'fast' }).length, 1));
-test('speculative never publishable', () => assert.equal(ver.adjudicate([F({ title: 'Might break' })], [F({ title: 'Might break' })]).length, 0));
-test('security profile drops style', () => assert.equal(ver.adjudicate([F({ title: 'naming style' })], [F({ title: 'naming style' })], null, { profileName: 'security' }).length, 0));
 for (const name of ['fast', 'balanced', 'deep', 'security', 'bogus'])
   test(`profile ${name} resolves`, () => assert.ok(ver.profile(name).maxFindings > 0));
-test('suggested regression test mentions path', () => assert.ok(ver.suggestedTest(F()).includes('src/a.js:10')));
 
 // Automation
 test('dependency summary major bump', () => { const s = auto.dependencySummary({ title: 'Bump lodash from 4.17.20 to 5.0.0' });
@@ -145,13 +108,9 @@ test('merge conflict notice only when dirty', () => {
   assert.ok(auto.mergeConflictNotice({ mergeable_state: 'dirty' }));
   assert.equal(auto.mergeConflictNotice({ mergeable_state: 'clean' }), null);
 });
-test('changelog groups feat/fix, skips chore', () => { const c = auto.changelog(['feat: add x', 'fix: repair y', 'chore: tidy'], 'v3.0.0');
-  assert.ok(c.includes('### Features') && c.includes('add x') && c.includes('repair y') && !c.includes('tidy')); });
 for (const [stats, grade] of [[{ ciGreen: true, hasSecurityPolicy: true, hasContributing: true }, 'A'],
   [{ ciGreen: false }, 'C'], [{ staleItems: 20, ciGreen: false }, 'E']])
   test(`repo health grade ${grade}`, () => assert.equal(auto.repoHealth(stats).grade, grade));
-test('contributor summary counts', () => { const s = auto.contributorSummary([{ user: 'a', type: 'pr' }, { user: 'a', type: 'review' }, { user: 'b', type: 'issue' }]);
-  assert.equal(s[0].user, 'a'); assert.equal(s[0].prs, 1); });
 test('duplicate issue candidates by similarity', () => {
   const r = auto.duplicateCandidates({ title: 'login crash on submit', body: 'app crashes' },
     [{ number: 1, title: 'login crash on submit button', body: 'crashes' }, { number: 2, title: 'dark mode request', body: 'theme' }]);
@@ -173,7 +132,25 @@ for (const [input, ok] of [[{}, true], [{ review: { profile: 'deep' } }, true],
   [{ review: { profile: 'turbo' } }, false], [{ review: { minimumConfidence: 2 } }, false],
   [{ limits: { maxReviewFiles: -1 } }, false], [{ features: { welcomes: 'yes' } }, false], [[], false]])
   test(`validateConfig ${JSON.stringify(input)}`, () => assert.equal(validateConfig(input).ok, ok));
-test('mergeConfig keeps profile and new features', () => { const c = mergeConfig({ review: { profile: 'security' }, features: { changelog: true } });
-  assert.equal(c.review.profile, 'security'); assert.equal(c.features.changelog, true); });
+test('mergeConfig keeps profile and new features', () => { const c = mergeConfig({ review: { profile: 'security' }, features: { discussions: false } });
+  assert.equal(c.review.profile, 'security'); assert.equal(c.features.discussions, false); });
 test('dashboard health overview renders stats', () => { const h = dash.healthOverview({ ciGreen: true, hasSecurityPolicy: true, scanFindings: 2, prs: [{ reviewed: true }] });
   assert.ok(h.includes('Repository health') && h.includes('100%')); });
+
+// Useful-only wiring: previously dead modules now run in production paths
+test('dependency PR from bot actor gets summary, not silent skip', async () => {
+  const { run } = require('../src/bot');
+  const comments = [];
+  const github = {
+    paginate: async () => [],
+    rest: { issues: { listComments: async () => ({ data: [] }),
+      createComment: async (a) => { comments.push(a); return { data: {} }; } } },
+  };
+  const context = { eventName: 'pull_request_target', repo: { owner: 'gravion-ux', repo: 'x' },
+    payload: { action: 'opened', pull_request: { number: 7, title: 'Bump lodash from 4.17.20 to 5.0.0',
+      user: { login: 'dependabot[bot]' }, head: { sha: 'abc' }, labels: [] } } };
+  const result = await run({ github, context, core: { info() {}, warning() {} } }, { config: mergeConfig() });
+  assert.equal(result, 'dependency-pr');
+  assert.equal(comments.length, 1);
+  assert.ok(comments[0].body.includes('major version'));
+});

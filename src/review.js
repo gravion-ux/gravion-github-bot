@@ -4,6 +4,8 @@ const { requestJson, getAiSettings } = require('./ai');
 const gravionLocal = require('./gravion-local');
 const { clampText, isSensitivePath, safeCommentText } = require('./security');
 const { scanFiles } = require('./scan');
+const { dedupeFindings, classifyFinding, scoreFinding, profile } = require('./verify');
+const { validateFindingsResponse } = require('./providers');
 
 const REVIEW_MARKER = (sha) => `<!-- gravion-bot:ai-review:${sha} -->`;
 const SCAN_MARKER = (sha) => `<!-- gravion-bot:security-scan:${sha} -->`;
@@ -207,7 +209,13 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     const prompts = reviewPrompt(available, risk);
     const analysis = localWanted ? gravionLocal.analyzeAddedLines(available) : await requestJson({ ...prompts, env, core });
     if (!analysis || typeof analysis !== 'object') return { status: 'empty-ai-response' };
-    let findings = normalizeFindings(analysis.findings, addedLines, config);
+    const schema = validateFindingsResponse(analysis);
+    if (!schema.ok) return { status: 'malformed-ai-response' };
+    // Useful-only gate: dedupe, drop speculative, rank by verified score.
+    let findings = dedupeFindings(normalizeFindings(analysis.findings, addedLines, config))
+      .filter((f) => classifyFinding(f) !== 'speculative')
+      .sort((a, b) => scoreFinding(b) - scoreFinding(a))
+      .slice(0, profile(config.review.profile).maxFindings);
 
     if (findings.length && config.review.verifyFindings) {
       const verifierPrompt = verificationPrompt(available, findings);

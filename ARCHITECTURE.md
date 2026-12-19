@@ -50,6 +50,6 @@ Bot comments and reviews carry hidden markers. Before publishing, the bot checks
 - `src/verify.js` — review profiles, adjudication, scoring, classification.
 - `src/providers.js` — backoff, schema validation, fallback, usage accounting, health.
 - `src/github-api.js` — pagination, idempotent retries, concurrency, event dedupe.
-- `src/automation.js` — dependency/conflict/changelog/health/contributor/duplicate/stale/CI/coverage helpers.
+- `src/automation.js` — dependency/conflict/health/duplicate/stale/CI/coverage helpers, wired into `src/bot.js`/`src/ci.js`.
 - `src/observability.js` — structured redacted logs, error categories, metrics.
 - `src/<area>/index.js` re-export entry points mirror the module layout without breaking existing requires.

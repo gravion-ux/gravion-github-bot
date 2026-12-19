@@ -59,10 +59,6 @@ and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing le
         <span>Merge conflict notifications</span>
       </label>
       <label class="row">
-        <input type="checkbox" data-feature="changelog">
-        <span>Release changelog generation</span>
-      </label>
-      <label class="row">
         <input type="checkbox" data-feature="repoHealth">
         <span>Repository health reports</span>
       </label>
@@ -118,7 +114,7 @@ and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing le
 <pre id="workflowOut"></pre>
 <button id="copyWorkflow" type="button">Copy workflow</button>
 <script>
-const DEFAULTS = {"version":1,"features":{"welcomes":true,"labels":true,"staleReminders":true,"aiIssueTriage":true,"aiPullRequestReview":true,"ciDiagnosis":true,"securityScan":true,"commands":true,"dependencySummaries":true,"mergeConflictNotices":true,"changelog":false,"repoHealth":false,"duplicateIssueHints":true,"discussions":true,"reviewCoverage":false},"limits":{"staleDays":21,"maxStaleRemindersPerSweep":3,"maxSweepItems":20,"maxReviewFiles":30,"maxDiffChars":28000,"maxInlineFindings":8,"maxCommentsPerRun":10},"review":{"minimumConfidence":0.78,"verifyFindings":true,"includeLowSeverity":false,"profile":"balanced","adjudication":false},"dryRun":false};
+const DEFAULTS = {"version":1,"features":{"welcomes":true,"labels":true,"staleReminders":true,"aiIssueTriage":true,"aiPullRequestReview":true,"ciDiagnosis":true,"securityScan":true,"commands":true,"dependencySummaries":true,"mergeConflictNotices":true,"repoHealth":false,"duplicateIssueHints":true,"discussions":true,"reviewCoverage":false},"limits":{"staleDays":21,"maxStaleRemindersPerSweep":3,"maxSweepItems":20,"maxReviewFiles":30,"maxDiffChars":28000,"maxInlineFindings":8,"maxCommentsPerRun":10},"review":{"minimumConfidence":0.78,"verifyFindings":true,"includeLowSeverity":false,"profile":"balanced"},"dryRun":false};
 function collect() {
   const config = JSON.parse(JSON.stringify(DEFAULTS));
   document.querySelectorAll('[data-feature]').forEach((el) => { config.features[el.dataset.feature] = el.checked; });

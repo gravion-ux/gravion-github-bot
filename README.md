@@ -8,7 +8,7 @@
 
 - Security hardening: SSRF protection for provider URLs (private/metadata hosts blocked), prompt-injection detection and untrusted-content wrapping, expanded secret redaction (JWT, cloud/npm/PyPI/payment tokens, basic-auth URLs) and sensitive-path exclusions.
 - Review profiles (fast / balanced / deep / security), primary + verifier adjudication with optional third pass, confidence/severity scoring, confirmed vs potential-risk vs speculative vs style classification — speculative findings are never published as confirmed.
-- Automation library: dependency PR summaries, merge-conflict notices, changelog generation, repository health score, contributor summaries, duplicate-issue similarity, Discussions welcome, stale decisions, CI failure classification, review coverage.
+- Automation: dependency PR summaries, merge-conflict notices, duplicate-issue similarity, Discussions welcome, stale decisions (pinned/security exempt), CI failure classification — all wired into the runtime, no dead features.
 - Provider infrastructure: exponential backoff with Retry-After, response-schema validation, safe fallback, token/cost accounting, provider health diagnostics.
 - GitHub API reliability: bounded pagination, idempotent-only retries, concurrency limits, duplicate-event guard, partial-failure recovery.
 - Structured redacted observability logs and metrics; dashboard repository overview.
