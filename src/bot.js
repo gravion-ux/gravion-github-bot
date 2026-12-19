@@ -5,6 +5,7 @@ const { loadConfig } = require('./config');
 const { triageIssue } = require('./triage');
 const { reviewPullRequest } = require('./review');
 const { diagnoseWorkflowRun } = require('./ci');
+const { handleCommand } = require('./commands');
 const { safeCommentText } = require('./security');
 
 const OWNER = 'gravion-ux';
@@ -321,6 +322,15 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
     const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next), { dryRun: config.dryRun });
     core.info(JSON.stringify({ event: 'pr_merged', pr: pr.number, posted }));
     return 'pr-merged';
+  }
+
+  if (event === 'issue_comment' && payload.action === 'created') {
+    if (!config.features.commands) return 'commands-disabled';
+    return handleCommand({ github, context, core }, config, {
+      isStale: (updatedAt) => isStale(updatedAt, new Date(), config.limits.staleDays),
+      sweep: () => sweep({ github, context, core }, config, allowOwner),
+      postComment: (number, marker, body) => commentOnce(github, owner, repo, number, marker, body, { dryRun: config.dryRun }),
+    });
   }
 
   if (event === 'schedule' || event === 'workflow_dispatch') return sweep({ github, context, core }, config, allowOwner);

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravion Bot — config builder</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 880px; padding: 0 1rem; line-height: 1.5; }
+  .row { display: flex; gap: .6rem; align-items: center; justify-content: space-between; padding: .35rem 0; }
+  .row input[type="number"] { width: 7rem; }
+  pre { background: #0d1117; color: #e6edf3; padding: 1rem; overflow-x: auto; border-radius: 8px; }
+  button { padding: .5rem 1rem; border-radius: 8px; cursor: pointer; }
+  fieldset { border: 1px solid #8884; border-radius: 8px; margin: 1rem 0; }
+</style>
+</head>
+<body>
+<h1>Gravion Bot — config builder</h1>
+<p>Pick features and limits, then copy <code>.gravion.json</code> into your repository root
+and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing leaves this page.</p>
+<fieldset><legend>Features</legend>
+      <label class="row">
+        <input type="checkbox" data-feature="welcomes" checked>
+        <span>Welcome comments for issues and pull requests</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" data-feature="labels" checked>
+        <span>Automatic labels (triage suggestions + PR size)</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" data-feature="staleReminders" checked>
+        <span>Stale reminders after inactivity</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" data-feature="aiIssueTriage" checked>
+        <span>AI issue triage (optional, needs an API key)</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" data-feature="aiPullRequestReview" checked>
+        <span>AI pull request review (optional, needs an API key)</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" data-feature="ciDiagnosis" checked>
+        <span>CI failure reports on pull requests</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" data-feature="securityScan" checked>
+        <span>Deterministic security scan of added lines</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" data-feature="commands" checked>
+        <span>Maintainer slash commands (/gravion …)</span>
+      </label>
+      <label class="row"><input type="checkbox" id="dryRun"><span>Dry run (report intended comments, post nothing)</span></label>
+      <label class="row"><input type="checkbox" id="ai"><span>Include optional AI inputs in the workflow</span></label>
+</fieldset>
+<fieldset><legend>Limits</legend>
+      <label class="row">
+        <span>staleDays</span>
+        <input type="number" min="1" data-limit="staleDays" value="21">
+      </label>
+      <label class="row">
+        <span>maxStaleRemindersPerSweep</span>
+        <input type="number" min="1" data-limit="maxStaleRemindersPerSweep" value="3">
+      </label>
+      <label class="row">
+        <span>maxSweepItems</span>
+        <input type="number" min="1" data-limit="maxSweepItems" value="20">
+      </label>
+      <label class="row">
+        <span>maxReviewFiles</span>
+        <input type="number" min="1" data-limit="maxReviewFiles" value="30">
+      </label>
+      <label class="row">
+        <span>maxDiffChars</span>
+        <input type="number" min="1" data-limit="maxDiffChars" value="28000">
+      </label>
+      <label class="row">
+        <span>maxInlineFindings</span>
+        <input type="number" min="1" data-limit="maxInlineFindings" value="8">
+      </label>
+      <label class="row">
+        <span>maxCommentsPerRun</span>
+        <input type="number" min="1" data-limit="maxCommentsPerRun" value="10">
+      </label>
+</fieldset>
+<h2>.gravion.json</h2>
+<pre id="configOut"></pre>
+<button id="copyConfig" type="button">Copy config</button>
+<h2>.github/workflows/gravion-bot.yml</h2>
+<pre id="workflowOut"></pre>
+<button id="copyWorkflow" type="button">Copy workflow</button>
+<script>
+const DEFAULTS = {"version":1,"features":{"welcomes":true,"labels":true,"staleReminders":true,"aiIssueTriage":true,"aiPullRequestReview":true,"ciDiagnosis":true,"securityScan":true,"commands":true},"limits":{"staleDays":21,"maxStaleRemindersPerSweep":3,"maxSweepItems":20,"maxReviewFiles":30,"maxDiffChars":28000,"maxInlineFindings":8,"maxCommentsPerRun":10},"review":{"minimumConfidence":0.78,"verifyFindings":true,"includeLowSeverity":false},"dryRun":false};
+function collect() {
+  const config = JSON.parse(JSON.stringify(DEFAULTS));
+  document.querySelectorAll('[data-feature]').forEach((el) => { config.features[el.dataset.feature] = el.checked; });
+  document.querySelectorAll('[data-limit]').forEach((el) => {
+    const value = parseInt(el.value, 10);
+    if (Number.isInteger(value) && value > 0) config.limits[el.dataset.limit] = value;
+  });
+  config.dryRun = document.getElementById('dryRun').checked;
+  return config;
+}
+function workflow(ai) {
+  const lines = ["name: Gravion Bot","","on:","  issues:","    types: [opened]","  issue_comment:","    types: [created]","  pull_request_target:","    types: [opened, reopened, synchronize, closed]","  workflow_run:","    workflows: [CI]","    types: [completed]","  schedule:","    - cron: '17,47 * * * *'","  workflow_dispatch:","","permissions:","  contents: read","  issues: write","  pull-requests: write","  actions: read","","concurrency:","  group: gravion-bot-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}","  cancel-in-progress: false","","jobs:","  gravion-bot:","    runs-on: ubuntu-latest","    timeout-minutes: 10","    steps:","      - uses: gravion-ux/gravionbot@v2",""];
+  if (!ai) return lines.join('\n');
+  return lines.concat([
+    '        with:',
+    '          ai-api-key: ' + '$' + '{{ secrets.GRAVION_AI_API_KEY }}',
+    '          ai-model: ' + '$' + '{{ vars.GRAVION_AI_MODEL }}',
+    '',
+  ]).join('\n');
+}
+function render() {
+  document.getElementById('configOut').textContent = JSON.stringify(collect(), null, 2) + '\n';
+  document.getElementById('workflowOut').textContent = workflow(document.getElementById('ai').checked);
+}
+document.addEventListener('input', render);
+document.getElementById('copyConfig').addEventListener('click', () => navigator.clipboard.writeText(document.getElementById('configOut').textContent));
+document.getElementById('copyWorkflow').addEventListener('click', () => navigator.clipboard.writeText(document.getElementById('workflowOut').textContent));
+render();
+</script>
+</body>
+</html>

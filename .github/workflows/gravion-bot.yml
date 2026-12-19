@@ -14,6 +14,8 @@ name: Gravion Bot
 on:
   issues:
     types: [opened]
+  issue_comment:
+    types: [created]
   pull_request_target:
     types: [opened, reopened, synchronize, closed]
   workflow_run:

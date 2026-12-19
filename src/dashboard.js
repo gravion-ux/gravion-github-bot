@@ -1,0 +1,199 @@
+'use strict';
+
+// Dashboard helpers: build a validated .gravion.json config and a caller
+// workflow from plain options, and render a standalone config-builder page.
+// Everything here is pure string/object work — no network, no execution.
+
+const { mergeConfig, DEFAULT_CONFIG } = require('./config');
+
+const FEATURE_LABELS = Object.freeze({
+  welcomes: 'Welcome comments for issues and pull requests',
+  labels: 'Automatic labels (triage suggestions + PR size)',
+  staleReminders: 'Stale reminders after inactivity',
+  aiIssueTriage: 'AI issue triage (optional, needs an API key)',
+  aiPullRequestReview: 'AI pull request review (optional, needs an API key)',
+  ciDiagnosis: 'CI failure reports on pull requests',
+  securityScan: 'Deterministic security scan of added lines',
+  commands: 'Maintainer slash commands (/gravion …)',
+});
+
+const DEFAULT_SCHEDULE = '17,47 * * * *';
+const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
+const SAFE_CRON = /^[\d*/,\- ]{5,60}$/;
+
+function buildConfig(options = {}) {
+  const input = { features: {}, limits: {}, review: {} };
+  for (const key of Object.keys(DEFAULT_CONFIG.features)) {
+    if (typeof options.features?.[key] === 'boolean') input.features[key] = options.features[key];
+  }
+  for (const key of Object.keys(DEFAULT_CONFIG.limits)) {
+    const value = options.limits?.[key];
+    if (Number.isInteger(value) && value > 0) input.limits[key] = value;
+  }
+  if (typeof options.review?.minimumConfidence === 'number') {
+    input.review.minimumConfidence = options.review.minimumConfidence;
+  }
+  if (typeof options.review?.verifyFindings === 'boolean') input.review.verifyFindings = options.review.verifyFindings;
+  if (typeof options.review?.includeLowSeverity === 'boolean') {
+    input.review.includeLowSeverity = options.review.includeLowSeverity;
+  }
+  if (typeof options.dryRun === 'boolean') input.dryRun = options.dryRun;
+  return mergeConfig(input);
+}
+
+function configJson(options = {}) {
+  return `${JSON.stringify(buildConfig(options), null, 2)}\n`;
+}
+
+function safeRef(ref) {
+  const value = String(ref || 'v2').trim();
+  return SAFE_REF.test(value) && !value.includes('..') ? value : 'v2';
+}
+
+function safeSchedule(schedule) {
+  const value = String(schedule || DEFAULT_SCHEDULE).trim();
+  const fields = value.split(/\s+/);
+  return SAFE_CRON.test(value) && fields.length === 5 ? value : DEFAULT_SCHEDULE;
+}
+
+function generateWorkflow(options = {}) {
+  const ref = safeRef(options.ref);
+  const schedule = safeSchedule(options.schedule);
+  const ai = options.ai === true;
+  const lines = [
+    'name: Gravion Bot',
+    '',
+    'on:',
+    '  issues:',
+    '    types: [opened]',
+    '  issue_comment:',
+    '    types: [created]',
+    '  pull_request_target:',
+    '    types: [opened, reopened, synchronize, closed]',
+    '  workflow_run:',
+    '    workflows: [CI]',
+    '    types: [completed]',
+    '  schedule:',
+    `    - cron: '${schedule}'`,
+    '  workflow_dispatch:',
+    '',
+    'permissions:',
+    '  contents: read',
+    '  issues: write',
+    '  pull-requests: write',
+    '  actions: read',
+    '',
+    'concurrency:',
+    '  group: gravion-bot-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}',
+    '  cancel-in-progress: false',
+    '',
+    'jobs:',
+    '  gravion-bot:',
+    '    runs-on: ubuntu-latest',
+    '    timeout-minutes: 10',
+    '    steps:',
+    `      - uses: gravion-ux/gravionbot@${ref}`,
+  ];
+  if (ai) {
+    lines.push(
+      '        with:',
+      '          ai-api-key: ${{ secrets.GRAVION_AI_API_KEY }}',
+      '          ai-model: ${{ vars.GRAVION_AI_MODEL }}',
+    );
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function renderDashboardHtml(options = {}) {
+  const config = buildConfig(options);
+  const featureRows = Object.entries(FEATURE_LABELS).map(([key, label]) => [
+    '      <label class="row">',
+    `        <input type="checkbox" data-feature="${key}"${config.features[key] ? ' checked' : ''}>`,
+    `        <span>${escapeHtml(label)}</span>`,
+    '      </label>',
+  ].join('\n')).join('\n');
+  const limitRows = Object.entries(config.limits).map(([key, value]) => [
+    '      <label class="row">',
+    `        <span>${escapeHtml(key)}</span>`,
+    `        <input type="number" min="1" data-limit="${key}" value="${value}">`,
+    '      </label>',
+  ].join('\n')).join('\n');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravion Bot — config builder</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 880px; padding: 0 1rem; line-height: 1.5; }
+  .row { display: flex; gap: .6rem; align-items: center; justify-content: space-between; padding: .35rem 0; }
+  .row input[type="number"] { width: 7rem; }
+  pre { background: #0d1117; color: #e6edf3; padding: 1rem; overflow-x: auto; border-radius: 8px; }
+  button { padding: .5rem 1rem; border-radius: 8px; cursor: pointer; }
+  fieldset { border: 1px solid #8884; border-radius: 8px; margin: 1rem 0; }
+</style>
+</head>
+<body>
+<h1>Gravion Bot — config builder</h1>
+<p>Pick features and limits, then copy <code>.gravion.json</code> into your repository root
+and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing leaves this page.</p>
+<fieldset><legend>Features</legend>
+${featureRows}
+      <label class="row"><input type="checkbox" id="dryRun"${config.dryRun ? ' checked' : ''}><span>Dry run (report intended comments, post nothing)</span></label>
+      <label class="row"><input type="checkbox" id="ai"><span>Include optional AI inputs in the workflow</span></label>
+</fieldset>
+<fieldset><legend>Limits</legend>
+${limitRows}
+</fieldset>
+<h2>.gravion.json</h2>
+<pre id="configOut"></pre>
+<button id="copyConfig" type="button">Copy config</button>
+<h2>.github/workflows/gravion-bot.yml</h2>
+<pre id="workflowOut"></pre>
+<button id="copyWorkflow" type="button">Copy workflow</button>
+<script>
+const DEFAULTS = ${JSON.stringify(config)};
+function collect() {
+  const config = JSON.parse(JSON.stringify(DEFAULTS));
+  document.querySelectorAll('[data-feature]').forEach((el) => { config.features[el.dataset.feature] = el.checked; });
+  document.querySelectorAll('[data-limit]').forEach((el) => {
+    const value = parseInt(el.value, 10);
+    if (Number.isInteger(value) && value > 0) config.limits[el.dataset.limit] = value;
+  });
+  config.dryRun = document.getElementById('dryRun').checked;
+  return config;
+}
+function workflow(ai) {
+  const lines = ${JSON.stringify(generateWorkflow({}).split('\n'))};
+  if (!ai) return lines.join('\\n');
+  return lines.concat([
+    '        with:',
+    '          ai-api-key: ' + '$' + '{{ secrets.GRAVION_AI_API_KEY }}',
+    '          ai-model: ' + '$' + '{{ vars.GRAVION_AI_MODEL }}',
+    '',
+  ]).join('\\n');
+}
+function render() {
+  document.getElementById('configOut').textContent = JSON.stringify(collect(), null, 2) + '\\n';
+  document.getElementById('workflowOut').textContent = workflow(document.getElementById('ai').checked);
+}
+document.addEventListener('input', render);
+document.getElementById('copyConfig').addEventListener('click', () => navigator.clipboard.writeText(document.getElementById('configOut').textContent));
+document.getElementById('copyWorkflow').addEventListener('click', () => navigator.clipboard.writeText(document.getElementById('workflowOut').textContent));
+render();
+</script>
+</body>
+</html>
+`;
+}
+
+module.exports = {
+  FEATURE_LABELS, DEFAULT_SCHEDULE,
+  buildConfig, configJson, safeRef, safeSchedule, generateWorkflow, escapeHtml, renderDashboardHtml,
+};

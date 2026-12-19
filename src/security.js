@@ -1,6 +1,6 @@
 'use strict';
 
-const SENSITIVE_PATH = /(^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.pypirc|\.netrc|\.aws|\.ssh|\.kube|\.docker|secrets?(?:[-_][^/]*)?|credentials?(?:[-_][^/]*)?|id_(?:rsa|dsa|ecdsa|ed25519))(?:\/|$)|(^|\/)terraform\.tfstate(?:\.backup)?$|\.(?:pem|key|p8|p12|pfx|p7b|p7c|jks|keystore)$/i;
+const SENSITIVE_PATH = /(^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.pypirc|\.netrc|\.aws|\.ssh|\.kube|\.docker|secrets?(?:[-_.][^/]*)?|credentials?(?:[-_.][^/]*)?|id_(?:rsa|dsa|ecdsa|ed25519))(?:\/|$)|(^|\/)terraform\.tfstate(?:\.backup)?$|\.(?:pem|key|p8|p12|pfx|p7b|p7c|jks|keystore)$/i;
 
 function isSensitivePath(path) {
   return SENSITIVE_PATH.test(String(path || ''));

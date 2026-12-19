@@ -18,6 +18,8 @@
 | CI failure diagnosis | Reports failed jobs/steps and, when configured, gives clearly labelled hypotheses and next checks. It does not pretend to read logs it has not received. |
 | Community automation | Contributor welcomes, first-contribution greetings, size labels, related issue hints, merge thanks, and rate-limited stale reminders. |
 | Provider flexibility | Optional compatible API endpoint; the repository owner chooses the provider and model. |
+| Maintainer slash commands | `/gravion scan`, `/gravion sweep`, `/gravion summary`, `/gravion stale`, `/gravion help` in any issue/PR comment. Only OWNER/MEMBER/COLLABORATOR associations can run them; toggle `features.commands`. |
+| Config dashboard | [`docs/dashboard.html`](docs/dashboard.html) is a standalone config builder: pick features/limits, copy `.gravion.json` and the caller workflow. Nothing leaves the page. |
 | Safe fallback | Without AI credentials, deterministic labels, welcomes, size labels, merge thanks, and stale reminders still work. |
 
 ## Trust and safety model
@@ -70,7 +72,9 @@ For a compatible endpoint, use its base URL ending in `/v1` (the client appends 
     "staleReminders": true,
     "aiIssueTriage": true,
     "aiPullRequestReview": true,
-    "ciDiagnosis": true
+    "ciDiagnosis": true,
+    "securityScan": true,
+    "commands": true
   },
   "limits": {
     "staleDays": 21,
@@ -92,7 +96,7 @@ Set any feature to `false` to disable it. Raise `minimumConfidence` to make inli
 
 ## Validation status
 
-The current release-candidate bundle passes **51 automated tests**, JavaScript syntax checks, YAML/JSON parsing, and ZIP integrity checks in the local validation environment. This is not a substitute for a live GitHub Actions run or a real AI-provider smoke test. Before production rollout, publish a reviewed release, pin consumers to its full commit SHA, and validate permissions/events in a low-risk repository. See [`AUDIT.md`](AUDIT.md) for the current verification boundary.
+The current release-candidate bundle passes **152 automated tests**, JavaScript syntax checks, YAML/JSON parsing, and ZIP integrity checks in the local validation environment. This is not a substitute for a live GitHub Actions run or a real AI-provider smoke test. Before production rollout, publish a reviewed release, pin consumers to its full commit SHA, and validate permissions/events in a low-risk repository. See [`AUDIT.md`](AUDIT.md) for the current verification boundary.
 
 ## Local development
 

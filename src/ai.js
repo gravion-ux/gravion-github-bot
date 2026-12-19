@@ -30,7 +30,7 @@ function safeProviderError(error, apiKey) {
 }
 function retryAfterMs(response) {
   const raw = response?.headers?.get?.('retry-after');
-  const seconds = Number(raw);
+  const seconds = raw == null || raw === '' ? NaN : Number(raw);
   if (Number.isFinite(seconds) && seconds >= 0) return Math.min(5000, seconds * 1000);
   return 350;
 }

@@ -20,6 +20,7 @@ const DEFAULT_CONFIG = Object.freeze({
     aiPullRequestReview: true,
     ciDiagnosis: true,
     securityScan: true,
+    commands: true,
   }),
   dryRun: false,
   limits: Object.freeze({

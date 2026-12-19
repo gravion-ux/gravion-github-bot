@@ -12,6 +12,14 @@
   nothing is posted. Safe first run on a new repository.
 - Sweep comment cap `limits.maxCommentsPerRun` (default 10, hard cap 50).
 - Tests 42 -> 51.
+- Maintainer slash commands (`/gravion scan|sweep|summary|stale|help`) via
+  `issue_comment`, restricted to OWNER/MEMBER/COLLABORATOR associations.
+  Toggle with `features.commands`.
+- Config dashboard (`docs/dashboard.html`): standalone config builder +
+  workflow generator; `src/dashboard.js` builds validated config/workflow.
+- Fixes found by new tests: `credentials.json`/`secrets.json` now count as
+  sensitive paths; missing `Retry-After` header no longer means 0ms wait.
+- Tests 51 -> 152.
 
 
 ## 2.1.0 — Production Readiness
