@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.2.0 — 2026-12-19
+
+- Deterministic added-line security scan (no AI needed): dynamic eval, shell/SQL
+  string building, XSS sinks, disabled TLS verification, weak crypto, insecure
+  randomness, wildcard CORS, possible hardcoded secrets (category only, values
+  never echoed), SSRF-prone fetches, sensitive-path changes. 0-100 score,
+  inline findings on real added lines, one summary per head SHA.
+  Toggle with `features.securityScan`.
+- Dry-run mode (`"dryRun": true`): intended comments/labels are reported,
+  nothing is posted. Safe first run on a new repository.
+- Sweep comment cap `limits.maxCommentsPerRun` (default 10, hard cap 50).
+- Tests 42 -> 51.
+
+
 ## 2.1.0 — Production Readiness
 
 - Automatic PR events: `pull_request_target` opened/reopened/synchronize/closed in the live and example caller workflows, with the scheduled sweep kept as fallback (some public repositories see `pull_request_target` blocked at startup — observed December 2026).

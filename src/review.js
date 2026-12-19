@@ -2,8 +2,10 @@
 
 const { requestJson, getAiSettings } = require('./ai');
 const { clampText, isSensitivePath, safeCommentText } = require('./security');
+const { scanFiles } = require('./scan');
 
 const REVIEW_MARKER = (sha) => `<!-- gravion-bot:ai-review:${sha} -->`;
+const SCAN_MARKER = (sha) => `<!-- gravion-bot:security-scan:${sha} -->`;
 const HIGH_RISK_PATH = /(^|\/)(auth|authentication|authorization|security|crypto|payments?|billing|permissions?|migrations?|infra|terraform|\.github)(\/|\.|$)|\b(auth|payment|secret|token|password)\b/i;
 const VALID_SEVERITIES = new Set(['critical', 'high', 'medium', 'low']);
 
@@ -143,9 +145,24 @@ function renderReviewBody(sha, analysis, risk, findings, filesSeen, filesAnalyze
   return lines.join('\n');
 }
 
+
+function renderScanBody(sha, scan, risk) {
+  const lines = [SCAN_MARKER(sha), '## Gravion Security Scan', '',
+    `**Deterministic risk score:** ${scan.score}/100 from ${scan.totalFindings} pattern finding(s); change risk ${risk.level.toUpperCase()} (${risk.score}/100).`];
+  if (scan.findings.length) {
+    lines.push('', '**Findings on added lines:**');
+    for (const f of scan.findings) lines.push(`- **${f.severity.toUpperCase()}** \`${f.path}:${f.line}\` — ${f.title}. ${f.advice}`);
+  } else {
+    lines.push('', 'No risky code patterns were found on the added lines scanned.');
+  }
+  lines.push('', '_Pattern scan only (no AI service used). It does not approve, block, merge, or modify the pull request._');
+  return lines.join('\n');
+}
+
 async function reviewPullRequest({ github, context, env = process.env, config, core = { info() {}, warning() {} } }) {
-  if (!config.features.aiPullRequestReview) return { status: 'disabled' };
-  if (!getAiSettings(env).enabled) return { status: 'no-ai-credentials' };
+  const aiWanted = config.features.aiPullRequestReview && getAiSettings(env).enabled;
+  const scanWanted = config.features.securityScan !== false;
+  if (!aiWanted && !scanWanted) return { status: 'disabled' };
   const { owner, repo } = context.repo;
   const pr = context.payload.pull_request;
   if (!pr?.number || !pr.head?.sha) return { status: 'missing-pr-context' };
@@ -153,7 +170,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
   try {
     // Duplicate prevention runs before any provider call, so a repeated
     // synchronize event cannot spend AI quota or post a second review.
-    const existingMarker = REVIEW_MARKER(pr.head.sha);
+    const existingMarker = aiWanted ? REVIEW_MARKER(pr.head.sha) : SCAN_MARKER(pr.head.sha);
     if (github.rest.pulls.listReviews) {
       const reviewResult = github.paginate
         ? await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 })
@@ -172,6 +189,19 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     if (!available.length) return { status: 'no-safe-diff' };
 
     const risk = assessRisk(allFiles, pr.additions || 0, pr.deletions || 0);
+    const scan = scanWanted ? scanFiles(allFiles, { maxFindings: config.limits.maxInlineFindings }) : { findings: [], totalFindings: 0, score: 0 };
+    if (!aiWanted) {
+      if (config.dryRun) return { status: 'dry-run', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score };
+      await github.rest.pulls.createReview({
+        owner, repo, pull_number: pr.number, commit_id: pr.head.sha, event: 'COMMENT',
+        body: renderScanBody(pr.head.sha, scan, risk),
+        comments: scan.findings.filter((f) => addedLines.get(f.path)?.has(f.line)).map((f) => ({
+          path: f.path, line: f.line, side: 'RIGHT',
+          body: `**${f.severity.toUpperCase()} · security scan**\n\n**${f.title}**\n\n${f.advice}`,
+        })),
+      });
+      return { status: 'scan-published', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score };
+    }
     const prompts = reviewPrompt(available, risk);
     const analysis = await requestJson({ ...prompts, env, core });
     if (!analysis || typeof analysis !== 'object') return { status: 'empty-ai-response' };
@@ -188,7 +218,12 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     }
 
     const marker = REVIEW_MARKER(pr.head.sha);
-    const body = renderReviewBody(pr.head.sha, analysis, risk, findings, filesSeen, available.length);
+    let body = renderReviewBody(pr.head.sha, analysis, risk, findings, filesSeen, available.length);
+    if (scanWanted && scan.totalFindings) {
+      body += '\n\n**Deterministic security scan:** ' + scan.score + '/100 — ' +
+        scan.findings.map((f) => `${f.severity} ${f.path}:${f.line} ${f.title}`).join('; ') + '.';
+    }
+    if (config.dryRun) return { status: 'dry-run', findings: findings.length, risk: risk.level, scanScore: scan.score };
     const comments = findings.map((finding) => ({
       path: finding.path,
       line: finding.line,
@@ -208,7 +243,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
 }
 
 module.exports = {
-  REVIEW_MARKER, parseAddedLines, assessRisk, buildDiffContext,
+  REVIEW_MARKER, SCAN_MARKER, renderScanBody, parseAddedLines, assessRisk, buildDiffContext,
   normalizeFindings, reviewPrompt, verificationPrompt, renderReviewBody,
   reviewPullRequest,
 };

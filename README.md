@@ -1,4 +1,4 @@
-# Gravion Bot v2.1
+# Gravion Bot v2.2
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
@@ -12,6 +12,8 @@
 | Two-pass verification | A second AI pass challenges proposed findings; only verified findings above the confidence threshold are published. |
 | Changed-line validation | An inline comment is accepted only when its path and line exist in the added lines of the diff. |
 | Change-risk assessment | Deterministic risk signals for auth, security, payment, migrations, infrastructure, dependencies, CI files, and large changes. |
+| Deterministic security scan | Added-line pattern scan (dynamic eval, shell/SQL string building, XSS sinks, disabled TLS verification, weak crypto, insecure randomness, wildcard CORS, possible hardcoded secrets, SSRF-prone fetches) with a 0-100 score and inline findings. Works with no AI service; secret values are never echoed. Toggle: `features.securityScan`. |
+| Dry-run mode | Set `"dryRun": true` in `.gravion.json` to log intended comments/labels without posting anything — safe first run on a new repository. Sweep comments are capped by `limits.maxCommentsPerRun`. |
 | AI issue triage | Suggests labels from the repository's existing labels, summarises the report, and asks for missing reproduction details. |
 | CI failure diagnosis | Reports failed jobs/steps and, when configured, gives clearly labelled hypotheses and next checks. It does not pretend to read logs it has not received. |
 | Community automation | Contributor welcomes, first-contribution greetings, size labels, related issue hints, merge thanks, and rate-limited stale reminders. |
@@ -90,7 +92,7 @@ Set any feature to `false` to disable it. Raise `minimumConfidence` to make inli
 
 ## Validation status
 
-The current release-candidate bundle passes **42 automated tests**, JavaScript syntax checks, YAML/JSON parsing, and ZIP integrity checks in the local validation environment. This is not a substitute for a live GitHub Actions run or a real AI-provider smoke test. Before production rollout, publish a reviewed release, pin consumers to its full commit SHA, and validate permissions/events in a low-risk repository. See [`AUDIT.md`](AUDIT.md) for the current verification boundary.
+The current release-candidate bundle passes **51 automated tests**, JavaScript syntax checks, YAML/JSON parsing, and ZIP integrity checks in the local validation environment. This is not a substitute for a live GitHub Actions run or a real AI-provider smoke test. Before production rollout, publish a reviewed release, pin consumers to its full commit SHA, and validate permissions/events in a low-risk repository. See [`AUDIT.md`](AUDIT.md) for the current verification boundary.
 
 ## Local development
 
