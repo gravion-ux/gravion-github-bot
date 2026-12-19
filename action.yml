@@ -1,0 +1,47 @@
+name: Gravion Bot
+description: Safety-first GitHub community automation with optional AI triage, verified PR review, and CI diagnosis.
+author: gravion-ux
+inputs:
+  ai-api-key:
+    description: Optional API key for an compatible AI provider.
+    required: false
+    default: ''
+  ai-model:
+    description: Optional primary AI model identifier.
+    required: false
+    default: ''
+  ai-verifier-model:
+    description: Optional separate model for the review verification pass.
+    required: false
+    default: ''
+  ai-api-base-url:
+    description: Optional compatible API base URL (HTTPS required).
+    required: false
+    default: 
+  allow-owner:
+    description: Allow processing events authored by the repository owner. Keep false in normal installations.
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Run Gravion Bot
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+      env:
+        GRAVION_ACTION_PATH: ${{ github.action_path }}
+        GRAVION_AI_API_KEY: ${{ inputs.ai-api-key }}
+        GRAVION_AI_MODEL: ${{ inputs.ai-model }}
+        GRAVION_AI_VERIFIER_MODEL: ${{ inputs.ai-verifier-model }}
+        GRAVION_AI_API_BASE_URL: ${{ inputs.ai-api-base-url }}
+        GRAVION_AI_TIMEOUT_MS: '30000'
+        GRAVION_AI_MAX_TOKENS: '1600'
+        GRAVION_ALLOW_OWNER: ${{ inputs.allow-owner }}
+      with:
+        script: |
+          const path = require('node:path');
+          const actionRoot = process.env.GRAVION_ACTION_PATH;
+          if (!actionRoot) throw new Error('Gravion Bot action path is unavailable');
+          const bot = require(path.join(actionRoot, 'src', 'bot.js'));
+          await bot.run({ github, context, core }, {
+            allowOwner: process.env.GRAVION_ALLOW_OWNER === 'true',
+          });

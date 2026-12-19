@@ -1,8 +1,11 @@
 'use strict';
 
-// Gravion Bot — community helper for Priyanshu Kumar Thakur's repositories.
-// Runs only through GitHub Actions. It comments and labels; it never checks
-// out or executes contributor code.
+// Gravion Bot v2.0 — serverless GitHub automation. Contributor code is never executed.
+const { loadConfig } = require('./config');
+const { triageIssue } = require('./triage');
+const { reviewPullRequest } = require('./review');
+const { diagnoseWorkflowRun } = require('./ci');
+const { safeCommentText } = require('./security');
 
 const OWNER = 'gravion-ux';
 const MARKERS = {
@@ -22,8 +25,8 @@ const SIZE_LABELS = [
 ];
 
 function sizeLabel(additions, deletions) {
-  const total = (additions || 0) + (deletions || 0);
-  return SIZE_LABELS.find((l) => total <= l.max);
+  const total = (Number(additions) || 0) + (Number(deletions) || 0);
+  return SIZE_LABELS.find((label) => total <= label.max);
 }
 
 function isSecurityIssue(title, body) {
@@ -31,38 +34,39 @@ function isSecurityIssue(title, body) {
 }
 
 function titleKeywords(title) {
-  const stop = new Set(['the','and','for','with','when','this','that','from','into','does','not','bug','issue','error','fix','add','support']);
+  const stop = new Set(['the', 'and', 'for', 'with', 'when', 'this', 'that', 'from', 'into', 'does', 'not', 'bug', 'issue', 'error', 'fix', 'add', 'support']);
   return [...new Set((title || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/)
-    .filter((w) => w.length > 3 && !stop.has(w)))].slice(0, 5);
+    .filter((word) => word.length > 3 && !stop.has(word)))].slice(0, 5);
 }
 
 function staleBucket(date) {
-  return date.toISOString().slice(0, 7); // one gentle reminder per month at most
+  return date.toISOString().slice(0, 7);
 }
 
-function isStale(updatedAt, now) {
-  return now.getTime() - new Date(updatedAt).getTime() >= STALE_DAYS * 24 * 60 * 60 * 1000;
+function isStale(updatedAt, now, days = STALE_DAYS) {
+  const updated = new Date(updatedAt).getTime();
+  return Number.isFinite(updated) && now.getTime() - updated >= days * 24 * 60 * 60 * 1000;
 }
 
 function isBotActor(actor) {
   return !actor || actor.endsWith('[bot]') || actor === 'github-actions';
 }
 
-function shouldSkip(actor, allowOwner) {
+function shouldSkip(actor, allowOwner, repositoryOwner = OWNER) {
   if (isBotActor(actor)) return true;
-  if (actor === OWNER && !allowOwner) return true;
+  if (actor === repositoryOwner && !allowOwner) return true;
   return false;
 }
 
 function labelSuggestions(title, body) {
   const text = `${title || ''}\n${body || ''}`.toLowerCase();
-  const out = [];
-  if (/\b(bug|error|crash|fail|broken|exception)\b/.test(text)) out.push('bug');
-  if (/\b(feature|request|enhancement|add support)\b/.test(text)) out.push('enhancement');
-  if (/\b(doc|docs|readme|documentation|typo)\b/.test(text)) out.push('documentation');
-  if (/\b(question|how to|help|usage)\b/.test(text)) out.push('question');
-  if (/\b(security|vulnerab|exploit|cve)\b/.test(text)) out.push('security');
-  return out;
+  const labels = [];
+  if (/\b(bug|error|crash|fail|broken|exception)\b/.test(text)) labels.push('bug');
+  if (/\b(feature|request|enhancement|add support)\b/.test(text)) labels.push('enhancement');
+  if (/\b(doc|docs|readme|documentation|typo)\b/.test(text)) labels.push('documentation');
+  if (/\b(question|how to|help|usage)\b/.test(text)) labels.push('question');
+  if (/\b(security|vulnerab|exploit|cve)\b/.test(text)) labels.push('security');
+  return labels;
 }
 
 function welcomePrBody(user, firstTime, repo, size) {
@@ -75,9 +79,9 @@ function welcomePrBody(user, firstTime, repo, size) {
     '- [ ] Checks pass, or a failure is explained',
     '- [ ] Tests cover the change where the project has tests',
   ];
-  if (size) lines.push('', `Size: **${size.name}** (${size.total} changed lines).${size.name === 'size/XL' ? ' Large pull requests are easier to review split into smaller pieces, if that is practical.' : ''}`);
+  if (size) lines.push('', `Size: **${size.name}** (${size.total} changed lines).${size.name === 'size/XL' ? ' Large pull requests are easier to review when split into smaller pieces, if practical.' : ''}`);
   if (firstTime) lines.push('', 'New here? Small, focused pull requests get merged fastest. Questions are welcome on this thread.');
-  lines.push('', `— Gravion Bot, an automated helper for ${repo} (maintained by Priyanshu Kumar Thakur)`);
+  lines.push('', `— Gravion Bot, an automated helper for ${repo}`);
   return lines.join('\n');
 }
 
@@ -86,63 +90,54 @@ function welcomeIssueBody(user, labels, repo, extras = {}) {
     MARKERS.welcomeIssue,
     `Namaste @${user}, and thank you for opening this issue.`,
     '',
-    labels.length
-      ? `Suggested label${labels.length > 1 ? 's' : ''}: ${labels.map((l) => `\`${l}\``).join(', ')}.`
+    labels.length ? `Suggested label${labels.length > 1 ? 's' : ''}: ${labels.map((label) => `\`${label}\``).join(', ')}.`
       : 'A maintainer will triage it soon. Steps to reproduce and version details help a lot.',
   ];
-  if (extras.similar && extras.similar.length) {
-    lines.push('', 'Possibly related earlier issues (worth a quick check for duplicates):');
-    for (const it of extras.similar) lines.push(`- #${it.number} ${it.title}`);
+  if (extras.summary) lines.push('', `**Triage summary:** ${extras.summary}`);
+  if (extras.priority === 'high') lines.push('', '**Triage priority:** high — maintainer attention is recommended.');
+  if (extras.missing?.length) lines.push('', '**Helpful details to add:**', ...extras.missing.map((item) => `- ${item}`));
+  if (extras.similar?.length) {
+    lines.push('', 'Possibly related earlier issues (please check before opening a duplicate):');
+    for (const item of extras.similar) lines.push(`- #${item.number} ${safeCommentText(item.title, 180)}`);
   }
   if (extras.security) {
     lines.push('', '🔒 This looks security-related. Please do not post exploit details, credentials, or other users\' data in a public issue.',
-      `Report it privately instead: https://github.com/${repo}/security/advisories/new — a maintainer will respond there. Thank you for disclosing responsibly.`);
+      `Report it privately instead: https://github.com/${repo}/security/advisories/new — thank you for disclosing responsibly.`);
   } else {
     lines.push('', 'For security reports, please use private disclosure instead of a public issue where the repository provides it.');
   }
-  lines.push('', `— Gravion Bot, an automated helper for ${repo} (maintained by Priyanshu Kumar Thakur)`);
+  lines.push('', `— Gravion Bot, an automated helper for ${repo}`);
   return lines.join('\n');
 }
 
-function staleBody(user, kind, repo) {
+function staleBody(user, kind, repo, now = new Date(), days = STALE_DAYS) {
   return [
-    MARKERS.stale(staleBucket(new Date())),
-    `Namaste @${user}, a gentle note that this ${kind} has had no activity for over ${STALE_DAYS} days.`,
+    MARKERS.stale(staleBucket(now)),
+    `Namaste @${user}, a gentle note that this ${kind} has had no activity for over ${days} days.`,
     '',
     'Still relevant? A short update helps a maintainer pick it up. If it is no longer needed, closing it keeps the queue clean — no pressure either way.',
     '',
-    `— Gravion Bot, an automated helper for ${repo} (maintained by Priyanshu Kumar Thakur)`,
+    `— Gravion Bot, an automated helper for ${repo}`,
   ].join('\n');
 }
 
 function mergedBody(user, repo, nextIssues = []) {
-  const lines = [
-    MARKERS.merged,
-    `Merged 🎉 Thank you @${user} for the contribution — you are now part of ${repo}'s history.`,
-  ];
+  const lines = [MARKERS.merged, `Merged 🎉 Thank you @${user} for the contribution — you are now part of ${repo}'s history.`];
   if (nextIssues.length) {
     lines.push('', 'Want a next one? These open issues look like a good fit:');
-    for (const it of nextIssues) lines.push(`- #${it.number} ${it.title}`);
+    for (const item of nextIssues) lines.push(`- #${item.number} ${safeCommentText(item.title, 180)}`);
   }
-  lines.push('', '— Gravion Bot, an automated helper maintained by Priyanshu Kumar Thakur');
+  lines.push('', `— Gravion Bot, an automated helper for ${repo}`);
   return lines.join('\n');
 }
 
 function ciBody(sha, conclusion, url) {
-  return [
-    MARKERS.ci(sha),
-    `Checks for \`${sha.slice(0, 7)}\` finished with conclusion: **${conclusion}**.`,
-    url ? `Details: ${url}` : '',
-    '',
-    '— Gravion Bot',
-  ].filter(Boolean).join('\n');
+  return [MARKERS.ci(sha), `Checks for \`${sha.slice(0, 7)}\` finished with conclusion: **${conclusion}**.`, url ? `Details: ${url}` : '', '', '— Gravion Bot'].filter(Boolean).join('\n');
 }
 
 async function alreadyCommented(github, owner, repo, number, marker) {
-  const comments = await github.paginate(github.rest.issues.listComments, {
-    owner, repo, issue_number: number, per_page: 100,
-  });
-  return comments.some((c) => (c.body || '').includes(marker));
+  const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+  return comments.some((comment) => (comment.body || '').includes(marker));
 }
 
 async function commentOnce(github, owner, repo, number, marker, body) {
@@ -153,26 +148,22 @@ async function commentOnce(github, owner, repo, number, marker, body) {
 
 async function isFirstContribution(github, owner, repo, user) {
   try {
-    const res = await github.rest.search.issuesAndPullRequests({
-      q: `repo:${owner}/${repo} author:${user} type:pr`,
-      per_page: 2,
-    });
-    return res.data.total_count <= 1;
-  } catch {
-    return false;
-  }
+    const response = await github.rest.search.issuesAndPullRequests({ q: `repo:${owner}/${repo} author:${user} type:pr`, per_page: 2 });
+    return response.data.total_count <= 1;
+  } catch { return false; }
 }
 
-async function applyExistingLabels(github, owner, repo, number, wanted) {
+async function getLabels(github, owner, repo) {
+  return github.paginate(github.rest.issues.listLabelsForRepo, { owner, repo, per_page: 100 });
+}
+
+async function applyExistingLabels(github, owner, repo, number, wanted, knownLabels) {
   if (!wanted.length) return [];
-  const existing = await github.paginate(github.rest.issues.listLabelsForRepo, {
-    owner, repo, per_page: 100,
-  });
-  const names = new Set(existing.map((l) => l.name.toLowerCase()));
-  const apply = wanted.filter((l) => names.has(l.toLowerCase()));
-  if (apply.length) {
-    await github.rest.issues.addLabels({ owner, repo, issue_number: number, labels: apply });
-  }
+  const existing = knownLabels || await getLabels(github, owner, repo);
+  const names = new Map(existing.map((label) => [label.name.toLowerCase(), label.name]));
+  const apply = [...new Set(wanted.map((label) => String(label).toLowerCase()))]
+    .filter((label) => names.has(label)).map((label) => names.get(label));
+  if (apply.length) await github.rest.issues.addLabels({ owner, repo, issue_number: number, labels: apply });
   return apply;
 }
 
@@ -180,158 +171,165 @@ async function findSimilarIssues(github, owner, repo, issue) {
   const words = titleKeywords(issue.title);
   if (words.length < 2) return [];
   try {
-    const res = await github.rest.search.issuesAndPullRequests({
-      q: `repo:${owner}/${repo} type:issue ${words.join(' ')}`, per_page: 5,
-    });
-    return (res.data.items || []).filter((it) => it.number !== issue.number)
-      .slice(0, 3).map((it) => ({ number: it.number, title: it.title }));
+    const response = await github.rest.search.issuesAndPullRequests({ q: `repo:${owner}/${repo} type:issue ${words.join(' ')}`, per_page: 5 });
+    return (response.data.items || []).filter((item) => item.number !== issue.number)
+      .slice(0, 3).map((item) => ({ number: item.number, title: item.title }));
   } catch { return []; }
 }
 
 async function findNextIssues(github, owner, repo) {
   try {
-    const res = await github.rest.issues.listForRepo({
-      owner, repo, state: 'open', labels: 'good first issue', per_page: 3,
-    });
-    return (res.data || []).filter((it) => !it.pull_request)
-      .map((it) => ({ number: it.number, title: it.title }));
+    const response = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: 'good first issue', per_page: 3 });
+    return (response.data || []).filter((item) => !item.pull_request).map((item) => ({ number: item.number, title: item.title }));
   } catch { return []; }
 }
 
 async function applySizeLabel(github, owner, repo, pr) {
   try {
-    let additions = pr.additions; let deletions = pr.deletions;
-    if (additions === undefined) {
-      const res = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
-      additions = res.data.additions; deletions = res.data.deletions;
+    let additions = pr.additions;
+    let deletions = pr.deletions;
+    if (additions === undefined || deletions === undefined) {
+      const response = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+      additions = response.data.additions;
+      deletions = response.data.deletions;
     }
     const size = sizeLabel(additions, deletions);
-    const existing = await github.paginate(github.rest.issues.listLabelsForRepo, { owner, repo, per_page: 100 });
-    if (!existing.some((l) => l.name === size.name)) {
-      await github.rest.issues.createLabel({ owner, repo, name: size.name, color: size.color, description: size.description });
+    const existing = await getLabels(github, owner, repo);
+    if (!existing.some((label) => label.name === size.name)) {
+      try { await github.rest.issues.createLabel({ owner, repo, name: size.name, color: size.color, description: size.description }); }
+      catch (error) { if (error.status !== 422) throw error; }
     }
-    const stale = (pr.labels || []).map((l) => l.name).filter((n) => n.startsWith('size/') && n !== size.name);
+    const stale = (pr.labels || []).map((label) => label.name).filter((name) => name.startsWith('size/') && name !== size.name);
     for (const name of stale) {
-      try { await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name }); } catch { /* already gone */ }
+      try { await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name }); }
+      catch (error) { if (error.status !== 404) throw error; }
     }
     await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: [size.name] });
-    return { ...size, total: (additions || 0) + (deletions || 0) };
-  } catch { return null; }
+    return { ...size, total: (Number(additions) || 0) + (Number(deletions) || 0) };
+  } catch (error) {
+    return null;
+  }
 }
 
-async function run({ github, context, core }, options = {}) {
+async function sweep({ github, context, core }, config, allowOwner) {
+  const { owner, repo } = context.repo;
+  const repoName = `${owner}/${repo}`;
+  const maxItems = config.limits.maxSweepItems;
+  const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'all', sort: 'updated', direction: 'desc', per_page: maxItems });
+  let greeted = 0;
+  for (const pr of prs.slice(0, maxItems)) {
+    if (shouldSkip(pr.user?.login, allowOwner, owner)) continue;
+    if (pr.state === 'open') {
+      const first = await isFirstContribution(github, owner, repo, pr.user.login);
+      const size = await applySizeLabel(github, owner, repo, pr);
+      if (await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size))) greeted += 1;
+    } else if (pr.merged_at) {
+      const next = await findNextIssues(github, owner, repo);
+      if (await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next))) greeted += 1;
+    }
+  }
+
+  let nudged = 0;
+  if (config.features.staleReminders) {
+    const now = new Date();
+    try {
+      const open = await github.paginate(github.rest.issues.listForRepo, {
+        owner, repo, state: 'open', sort: 'updated', direction: 'asc', per_page: maxItems,
+      });
+      for (const item of open.slice(0, maxItems)) {
+        if (nudged >= config.limits.maxStaleRemindersPerSweep) break;
+        if (shouldSkip(item.user?.login, allowOwner, owner) || !isStale(item.updated_at, now, config.limits.staleDays)) continue;
+        const kind = item.pull_request ? 'pull request' : 'issue';
+        if (await commentOnce(github, owner, repo, item.number, MARKERS.stale(staleBucket(now)), staleBody(item.user.login, kind, repoName, now, config.limits.staleDays))) nudged += 1;
+      }
+    } catch (error) {
+      core.warning?.(`Stale reminder sweep was skipped: ${String(error.message || error).slice(0, 160)}`);
+    }
+  }
+  core.info(JSON.stringify({ event: 'sweep_complete', greeted, staleReminders: nudged }));
+  return 'sweep';
+}
+
+async function run({ github, context, core = { info() {}, warning() {} } }, options = {}) {
   const allowOwner = options.allowOwner === true;
+  const env = options.env || process.env;
   const { owner, repo } = context.repo;
   const repoName = `${owner}/${repo}`;
   const event = context.eventName;
   const payload = context.payload;
+  const config = options.config || await loadConfig(github, owner, repo, core);
 
   if (event === 'issues' && payload.action === 'opened') {
     const issue = payload.issue;
-    if (shouldSkip(issue.user.login, allowOwner)) return 'skipped-issue';
-    const labels = labelSuggestions(issue.title, issue.body);
-    const applied = await applyExistingLabels(github, owner, repo, issue.number, labels);
+    if (shouldSkip(issue.user?.login, allowOwner, owner)) return 'skipped-issue';
+    let labels = [];
+    let triage = { summary: '', missing: [], priority: 'normal', securityConcern: false };
+    if (config.features.labels || config.features.aiIssueTriage) {
+      try {
+        const availableLabels = await getLabels(github, owner, repo);
+        if (config.features.aiIssueTriage) {
+          triage = await triageIssue({ issue, availableLabels, env, core });
+          labels = triage.labels;
+        } else {
+          labels = labelSuggestions(issue.title, issue.body).filter((label) => availableLabels.some((item) => item.name.toLowerCase() === label));
+        }
+        if (config.features.labels) await applyExistingLabels(github, owner, repo, issue.number, labels, availableLabels);
+      } catch (error) {
+        core.warning?.(`Issue label triage skipped: ${String(error.message || error).slice(0, 150)}`);
+      }
+    }
     const similar = await findSimilarIssues(github, owner, repo, issue);
-    const posted = await commentOnce(
-      github, owner, repo, issue.number, MARKERS.welcomeIssue,
-      welcomeIssueBody(issue.user.login, applied, repoName,
-        { similar, security: isSecurityIssue(issue.title, issue.body) }),
-    );
-    core.info(`issue welcome posted=${posted} labels=${applied.join(',')}`);
+    const security = isSecurityIssue(issue.title, issue.body) || triage.securityConcern === true;
+    const body = welcomeIssueBody(issue.user.login, labels, repoName, { ...triage, similar, security });
+    const posted = config.features.welcomes
+      ? await commentOnce(github, owner, repo, issue.number, MARKERS.welcomeIssue, body)
+      : false;
+    core.info(JSON.stringify({ event: 'issue_triaged', issue: issue.number, posted, labels: labels.length, source: triage.source || 'keywords' }));
     return 'issue';
   }
 
-  if ((event === 'pull_request' || event === 'pull_request_target') && (payload.action === 'opened' || payload.action === 'reopened')) {
+  if (['pull_request', 'pull_request_target'].includes(event) && ['opened', 'reopened', 'synchronize'].includes(payload.action)) {
     const pr = payload.pull_request;
-    if (shouldSkip(pr.user.login, allowOwner)) return 'skipped-pr';
-    const first = await isFirstContribution(github, owner, repo, pr.user.login);
-    const size = await applySizeLabel(github, owner, repo, pr);
-    const posted = await commentOnce(
-      github, owner, repo, pr.number, MARKERS.welcomePr,
-      welcomePrBody(pr.user.login, first, repoName, size),
-    );
-    core.info(`pr welcome posted=${posted} first=${first} size=${size ? size.name : 'none'}`);
-    return 'pr-opened';
+    if (shouldSkip(pr.user?.login, allowOwner, owner)) return 'skipped-pr';
+    const size = config.features.labels ? await applySizeLabel(github, owner, repo, pr) : null;
+    if (config.features.welcomes && ['opened', 'reopened'].includes(payload.action)) {
+      const first = await isFirstContribution(github, owner, repo, pr.user.login);
+      const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size));
+      core.info(JSON.stringify({ event: 'pr_welcome', pr: pr.number, posted, first, size: size?.name || null }));
+    }
+    if (config.features.aiPullRequestReview) {
+      const result = await reviewPullRequest({ github, context, env, config, core });
+      core.info(JSON.stringify({ event: 'pr_ai_review', pr: pr.number, ...result }));
+    }
+    return payload.action === 'synchronize' ? 'pr-updated' : 'pr-opened';
   }
 
-  if ((event === 'pull_request' || event === 'pull_request_target') && payload.action === 'closed') {
+  if (['pull_request', 'pull_request_target'].includes(event) && payload.action === 'closed') {
     const pr = payload.pull_request;
     if (!pr.merged) return 'pr-closed-unmerged';
-    if (shouldSkip(pr.user.login, allowOwner)) return 'skipped-merged';
+    if (shouldSkip(pr.user?.login, allowOwner, owner)) return 'skipped-merged';
     const next = await findNextIssues(github, owner, repo);
-    const posted = await commentOnce(
-      github, owner, repo, pr.number, MARKERS.merged,
-      mergedBody(pr.user.login, repoName, next),
-    );
-    core.info(`merged thanks posted=${posted}`);
+    const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.merged, mergedBody(pr.user.login, repoName, next));
+    core.info(JSON.stringify({ event: 'pr_merged', pr: pr.number, posted }));
     return 'pr-merged';
   }
 
-  if (event === 'schedule' || event === 'workflow_dispatch') {
-    // Sweep recent pull requests. GitHub blocks pull_request_target by
-    // default in public repositories (Dec 2026), and fork pull_request
-    // tokens are read-only, so a scheduled sweep on the default branch is
-    // the reliable way to greet contributors and thank merged work.
-    const prs = await github.paginate(github.rest.pulls.list, {
-      owner, repo, state: 'all', sort: 'updated', direction: 'desc', per_page: 20,
-    });
-    let greeted = 0;
-    for (const pr of prs.slice(0, 20)) {
-      if (shouldSkip(pr.user.login, allowOwner)) continue;
-      if (pr.state === 'open') {
-        const first = await isFirstContribution(github, owner, repo, pr.user.login);
-        const size = await applySizeLabel(github, owner, repo, pr);
-        if (await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr,
-          welcomePrBody(pr.user.login, first, repoName, size))) greeted += 1;
-      } else if (pr.merged_at) {
-        const next = await findNextIssues(github, owner, repo);
-        if (await commentOnce(github, owner, repo, pr.number, MARKERS.merged,
-          mergedBody(pr.user.login, repoName, next))) greeted += 1;
-      }
-    }
-    // Gentle stale reminders: at most 3 per sweep, one per item per month,
-    // only after 21 quiet days. Owner and bot items are never nudged.
-    let nudged = 0;
-    try {
-      const now = new Date();
-      const open = await github.paginate(github.rest.issues.listForRepo, {
-        owner, repo, state: 'open', sort: 'updated', direction: 'asc', per_page: 20,
-      });
-      for (const item of open.slice(0, 20)) {
-        if (nudged >= 3) break;
-        if (shouldSkip(item.user.login, allowOwner)) continue;
-        if (!isStale(item.updated_at, now)) continue;
-        const kind = item.pull_request ? 'pull request' : 'issue';
-        if (await commentOnce(github, owner, repo, item.number,
-          MARKERS.stale(staleBucket(now)), staleBody(item.user.login, kind, repoName))) nudged += 1;
-      }
-    } catch { /* stale pass is best-effort */ }
-    core.info(`sweep greeted=${greeted} stale-nudged=${nudged}`);
-    return 'sweep';
-  }
+  if (event === 'schedule' || event === 'workflow_dispatch') return sweep({ github, context, core }, config, allowOwner);
 
   if (event === 'workflow_run' && payload.action === 'completed') {
-    const wr = payload.workflow_run;
-    const prs = wr.pull_requests || [];
-    if (!prs.length || !wr.head_sha) return 'ci-no-pr';
-    // Never comment on our own bot workflow runs.
-    if (/gravion bot/i.test(wr.name || '')) return 'ci-self';
-    for (const pr of prs) {
-      await commentOnce(
-        github, owner, repo, pr.number, MARKERS.ci(wr.head_sha),
-        ciBody(wr.head_sha, wr.conclusion || 'unknown', wr.html_url),
-      );
-    }
-    return 'ci';
+    if (/gravion bot/i.test(payload.workflow_run?.name || '')) return 'ci-self';
+    const result = await diagnoseWorkflowRun({ github, context, env, config, core });
+    return result.status === 'published' ? 'ci' : `ci-${result.status}`;
   }
 
-  core.info(`nothing to do for ${event}/${payload.action || ''}`);
+  core.info(`No action configured for ${event}/${payload.action || ''}`);
   return 'noop';
 }
 
 module.exports = {
-  OWNER, MARKERS, STALE_DAYS, SIZE_LABELS, isBotActor, shouldSkip,
-  labelSuggestions, sizeLabel, isSecurityIssue, titleKeywords,
-  staleBucket, isStale, welcomePrBody, welcomeIssueBody, staleBody,
-  mergedBody, ciBody, run,
+  OWNER, MARKERS, STALE_DAYS, SIZE_LABELS, isBotActor, shouldSkip, labelSuggestions,
+  sizeLabel, isSecurityIssue, titleKeywords, staleBucket, isStale,
+  welcomePrBody, welcomeIssueBody, staleBody, mergedBody, ciBody,
+  alreadyCommented, commentOnce, applyExistingLabels, findSimilarIssues, findNextIssues,
+  applySizeLabel, run,
 };

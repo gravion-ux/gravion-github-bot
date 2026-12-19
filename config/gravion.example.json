@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "features": {
+    "welcomes": true,
+    "labels": true,
+    "staleReminders": true,
+    "aiIssueTriage": true,
+    "aiPullRequestReview": true,
+    "ciDiagnosis": true
+  },
+  "limits": {
+    "staleDays": 21,
+    "maxStaleRemindersPerSweep": 3,
+    "maxSweepItems": 20,
+    "maxReviewFiles": 30,
+    "maxDiffChars": 28000,
+    "maxInlineFindings": 8
+  },
+  "review": {
+    "minimumConfidence": 0.78,
+    "verifyFindings": true,
+    "includeLowSeverity": false
+  }
+}
