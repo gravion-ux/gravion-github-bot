@@ -4,7 +4,7 @@ on:
   issues:
     types: [opened]
   pull_request_target:
-    types: [opened, closed]
+    types: [opened, reopened, closed]
   workflow_run:
     workflows: ["CI"]
     types: [completed]
@@ -16,6 +16,16 @@ permissions:
 
 jobs:
   greet:
-    uses: gravion-ux/gravion-github-bot/.github/workflows/gravion-bot.yml@main
-    with:
-      allow_owner: true
+    runs-on: ubuntu-latest
+    steps:
+      # Only the bot's own code is checked out. Contributor code is never
+      # checked out or executed, which keeps pull_request_target safe.
+      - uses: actions/checkout@v4
+        with:
+          repository: gravion-ux/gravion-github-bot
+          path: .gravion-bot
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const bot = require('./.gravion-bot/src/bot.js');
+            await bot.run({ github, context, core }, { allowOwner: true });

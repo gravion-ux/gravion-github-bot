@@ -30,7 +30,7 @@ It runs entirely on GitHub Actions — no server, no hosting cost.
 
 Copy [`examples/gravion-bot-caller.yml`](examples/gravion-bot-caller.yml) to
 `.github/workflows/gravion-bot.yml` in the target repository. That is the
-whole install — the logic lives here and updates centrally.
+whole install — the bot logic lives in this repository and updates centrally; only this small caller file lives in each repository.
 
 If the repository's CI workflow is not named `CI`, change the `workflows:`
 line in the caller file to match, or remove the `workflow_run` block.
