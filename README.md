@@ -54,7 +54,7 @@ the workflow in the repository's Actions tab. Nothing else to clean up.
 ## Tests
 
 ```bash
-node --test "tests/*.test.js"
+node --test tests/bot.test.js
 ```
 
 MIT licensed. Built and maintained by Priyanshu Kumar Thakur.
