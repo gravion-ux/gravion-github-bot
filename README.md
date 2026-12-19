@@ -1,10 +1,20 @@
-# Gravion Bot v2.2
+# Gravion Bot v3.0 (release candidate)
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
 [![CI](https://github.com/gravion-ux/gravionbot/actions/workflows/ci.yml/badge.svg)](https://github.com/gravion-ux/gravionbot/actions/workflows/ci.yml)
 
-## What makes v2 different
+## What is new in v3
+
+- Security hardening: SSRF protection for provider URLs (private/metadata hosts blocked), prompt-injection detection and untrusted-content wrapping, expanded secret redaction (JWT, cloud/npm/PyPI/payment tokens, basic-auth URLs) and sensitive-path exclusions.
+- Review profiles (fast / balanced / deep / security), primary + verifier adjudication with optional third pass, confidence/severity scoring, confirmed vs potential-risk vs speculative vs style classification — speculative findings are never published as confirmed.
+- Automation library: dependency PR summaries, merge-conflict notices, changelog generation, repository health score, contributor summaries, duplicate-issue similarity, Discussions welcome, stale decisions, CI failure classification, review coverage.
+- Provider infrastructure: exponential backoff with Retry-After, response-schema validation, safe fallback, token/cost accounting, provider health diagnostics.
+- GitHub API reliability: bounded pagination, idempotent-only retries, concurrency limits, duplicate-event guard, partial-failure recovery.
+- Structured redacted observability logs and metrics; dashboard repository overview.
+- 291 automated tests; CI matrix Node 20/22/24.
+
+## What makes it different
 
 | Capability | Behaviour |
 |---|---|

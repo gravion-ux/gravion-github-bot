@@ -41,3 +41,11 @@ Backward compatible: `.gravion.json` format, action inputs, markers and comment 
 5. Rollback: restore the previous SHA pin in the caller workflow. No data migration is involved.
 
 Note: some public repositories see `pull_request_target` runs blocked at startup (observed December 2026). Keep the scheduled sweep in the caller workflow as the fallback.
+
+
+## Migrating v2.2.0 → v3.0.0
+
+1. Update the caller workflow ref to the v3 tag/SHA when released (RC: use the PR branch only for testing).
+2. Existing `.gravion.json` is fully backward compatible. New optional keys: `review.profile` (fast|balanced|deep|security), `review.adjudication`, and feature toggles `dependencySummaries`, `mergeConflictNotices`, `changelog`, `repoHealth`, `duplicateIssueHints`, `discussions`, `reviewCoverage`.
+3. Provider URLs pointing at private/metadata hosts are now rejected (SSRF protection); localhost HTTP remains allowed only for local testing.
+4. No database, server or hosted dashboard is required. The bot never auto-merges PRs or closes security reports.

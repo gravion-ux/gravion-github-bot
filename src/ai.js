@@ -1,6 +1,6 @@
 'use strict';
 
-const { redactSecrets, clampText } = require('./security');
+const { redactSecrets, clampText, validateProviderUrl, wrapUntrusted } = require('./security');
 
 function parseJsonContent(content) {
   if (typeof content !== 'string') throw new Error('AI response content was not text');
@@ -15,8 +15,7 @@ function getAiSettings(env = process.env) {
   let secureBaseUrl = false;
   try {
     const parsed = new URL(baseUrl);
-    secureBaseUrl = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname));
-    secureBaseUrl = secureBaseUrl && !parsed.username && !parsed.password;
+    secureBaseUrl = validateProviderUrl(baseUrl, { allowLocalhost: true }).ok;
   } catch { secureBaseUrl = false; }
   const timeoutMs = Math.min(60000, Math.max(5000, Number(env.GRAVION_AI_TIMEOUT_MS) || 30000));
   const maxTokens = Math.min(4000, Math.max(256, Number(env.GRAVION_AI_MAX_TOKENS) || 1600));
@@ -49,7 +48,7 @@ async function requestJson({ system, user, model, env = process.env, fetchImpl =
 
   const messages = [
     { role: 'system', content: redactSecrets(system) },
-    { role: 'user', content: clampText(user, 32000) },
+    { role: 'user', content: wrapUntrusted('github-content', user, 32000) },
   ];
   const payload = {
     model: model || settings.model,

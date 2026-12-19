@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.0.0-rc.1 — 2026-12-19 (release candidate, not yet released)
+
+- Security: SSRF provider-URL validation, prompt-injection detection, untrusted-content wrapping, expanded secret redaction and sensitive paths.
+- Review: profiles, adjudication, scoring, finding classification, exact added-line validation helpers.
+- Automation, providers, GitHub API reliability, observability modules added (backward compatible).
+- Dashboard repository overview; config validation; new feature toggles (all bounded, opt-in where noisy).
+- Tests 152 → 291; CI Node 20/22/24 matrix.
+- Migration: see UPGRADE_NOTES.md. No breaking config changes; existing .gravion.json keeps working.
+
 ## v2.2.0 — 2026-12-19
 
 - Deterministic added-line security scan (no AI needed): dynamic eval, shell/SQL

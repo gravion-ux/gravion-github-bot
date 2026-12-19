@@ -43,3 +43,13 @@ AI provider calls are an explicit opt-in. The provider receives only bounded, re
 ## Idempotency
 
 Bot comments and reviews carry hidden markers. Before publishing, the bot checks existing comments/reviews for that marker. CI reports are keyed to workflow run IDs; PR reviews are keyed to the commit SHA. A new head SHA can receive a fresh review without duplicating the previous commit's review.
+
+
+## v3 modules
+- `src/security.js` — redaction, sensitive paths, SSRF validation, injection detection, untrusted wrapping.
+- `src/verify.js` — review profiles, adjudication, scoring, classification.
+- `src/providers.js` — backoff, schema validation, fallback, usage accounting, health.
+- `src/github-api.js` — pagination, idempotent retries, concurrency, event dedupe.
+- `src/automation.js` — dependency/conflict/changelog/health/contributor/duplicate/stale/CI/coverage helpers.
+- `src/observability.js` — structured redacted logs, error categories, metrics.
+- `src/<area>/index.js` re-export entry points mirror the module layout without breaking existing requires.

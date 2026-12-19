@@ -15,6 +15,13 @@ const FEATURE_LABELS = Object.freeze({
   ciDiagnosis: 'CI failure reports on pull requests',
   securityScan: 'Deterministic security scan of added lines',
   commands: 'Maintainer slash commands (/gravion …)',
+  dependencySummaries: 'Dependency PR summaries',
+  mergeConflictNotices: 'Merge conflict notifications',
+  changelog: 'Release changelog generation',
+  repoHealth: 'Repository health reports',
+  duplicateIssueHints: 'Duplicate issue hints',
+  discussions: 'GitHub Discussions welcome',
+  reviewCoverage: 'PR review coverage reports',
 });
 
 const DEFAULT_SCHEDULE = '17,47 * * * *';
@@ -110,6 +117,20 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+function healthOverview(stats = {}) {
+  const { repoHealth, reviewCoverage } = require('./automation');
+  const health = repoHealth(stats);
+  const coverage = reviewCoverage(stats.prs || []);
+  const rows = [
+    ['Repository health', `${health.score}/100 (${health.grade})`],
+    ['Security scan findings', String(stats.scanFindings ?? 0)],
+    ['AI review findings', String(stats.reviewFindings ?? 0)],
+    ['CI failures', String(stats.ciFailures ?? 0)],
+    ['Review coverage', `${coverage.percent}% (${coverage.reviewed}/${coverage.total})`],
+    ['Provider status', stats.providerConfigured ? 'configured' : 'not configured (deterministic mode)'],
+  ];
+  return `<section><h2>Repository overview</h2><table>${rows.map(([k,v]) => `<tr><th>${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`).join('')}</table></section>`;
+}
 function renderDashboardHtml(options = {}) {
   const config = buildConfig(options);
   const featureRows = Object.entries(FEATURE_LABELS).map(([key, label]) => [
@@ -195,5 +216,5 @@ render();
 
 module.exports = {
   FEATURE_LABELS, DEFAULT_SCHEDULE,
-  buildConfig, configJson, safeRef, safeSchedule, generateWorkflow, escapeHtml, renderDashboardHtml,
+  buildConfig, configJson, safeRef, safeSchedule, generateWorkflow, escapeHtml, renderDashboardHtml, healthOverview,
 };
