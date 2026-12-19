@@ -85,3 +85,16 @@ test('merged PR gets thanks, unmerged close does not', async () => {
   }) }), 'pr-closed-unmerged');
   assert.equal(b.calls.comments.length, 0);
 });
+
+test('sweep greets open PRs and thanks merged ones, skips owner', async () => {
+  const { github, calls } = fakeGithub();
+  github.rest.pulls = { list: async () => ([
+    { number: 10, state: 'open', merged_at: null, user: { login: 'alice' } },
+    { number: 11, state: 'closed', merged_at: '2026-12-19T00:00:00Z', user: { login: 'bob' } },
+    { number: 12, state: 'open', merged_at: null, user: { login: 'gravion-ux' } },
+    { number: 13, state: 'closed', merged_at: null, user: { login: 'carol' } },
+  ]) };
+  const out = await bot.run({ github, core, context: ctx('workflow_dispatch', {}) });
+  assert.equal(out, 'sweep');
+  assert.deepEqual(calls.comments.map((c) => c.issue_number), [10, 11]);
+});

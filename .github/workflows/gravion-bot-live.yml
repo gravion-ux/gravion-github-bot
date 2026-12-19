@@ -6,6 +6,9 @@ on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Only the bot's own code is checked out. Contributor code is never
-      # checked out or executed, which keeps pull_request_target safe.
+      # checked out or executed.
       - uses: actions/checkout@v4
         with:
           repository: gravion-ux/gravion-github-bot

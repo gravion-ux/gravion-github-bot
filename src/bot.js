@@ -162,6 +162,30 @@ async function run({ github, context, core }, options = {}) {
     return 'pr-merged';
   }
 
+  if (event === 'schedule' || event === 'workflow_dispatch') {
+    // Sweep recent pull requests. GitHub blocks pull_request_target by
+    // default in public repositories (Dec 2026), and fork pull_request
+    // tokens are read-only, so a scheduled sweep on the default branch is
+    // the reliable way to greet contributors and thank merged work.
+    const prs = await github.paginate(github.rest.pulls.list, {
+      owner, repo, state: 'all', sort: 'updated', direction: 'desc', per_page: 20,
+    });
+    let greeted = 0;
+    for (const pr of prs.slice(0, 20)) {
+      if (shouldSkip(pr.user.login, allowOwner)) continue;
+      if (pr.state === 'open') {
+        const first = await isFirstContribution(github, owner, repo, pr.user.login);
+        if (await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr,
+          welcomePrBody(pr.user.login, first, repoName))) greeted += 1;
+      } else if (pr.merged_at) {
+        if (await commentOnce(github, owner, repo, pr.number, MARKERS.merged,
+          mergedBody(pr.user.login, repoName))) greeted += 1;
+      }
+    }
+    core.info(`sweep greeted=${greeted}`);
+    return 'sweep';
+  }
+
   if (event === 'workflow_run' && payload.action === 'completed') {
     const wr = payload.workflow_run;
     const prs = wr.pull_requests || [];

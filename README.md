@@ -23,7 +23,7 @@ It runs entirely on GitHub Actions — no server, no hosting cost.
 - It stays quiet on the repository owner's own issues and pull requests
   (except in this repository, where owner greeting is enabled for live tests).
 - It never checks out or executes contributor code. Only this repository's
-  own bot code runs, which keeps `pull_request_target` safe.
+  own bot code runs.
 - It never merges, closes, or edits anyone's work.
 
 ## Install in a repository
@@ -40,7 +40,18 @@ line in the caller file to match, or remove the `workflow_run` block.
 Delete `.github/workflows/gravion-bot.yml` from the repository, or disable
 the workflow in the repository's Actions tab. Nothing else to clean up.
 
+## How pull requests are greeted
+
+GitHub blocks the `pull_request_target` event by default in public
+repositories (December 2026), and fork `pull_request` tokens are read-only.
+So pull-request welcomes and merge thanks run as a scheduled sweep every
+30 minutes on the default branch, checking the 20 most recently updated
+pull requests and commenting only where the bot has not commented before.
+Issue welcomes and CI summaries are immediate.
+
 ## Honest limits
+
+- Pull-request greetings can lag up to about 30 minutes (the sweep interval).
 
 - Comments appear as `github-actions[bot]`, the standard identity for
   Actions-based bots. A custom bot name/avatar would need a GitHub App,
