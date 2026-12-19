@@ -1,0 +1,32 @@
+name: Gravion Bot (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      allow_owner:
+        description: "Also greet the repository owner (used only for live testing in the bot repo)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      # Only the bot's own code is checked out. Contributor code is never
+      # checked out or executed, which keeps pull_request_target safe.
+      - uses: actions/checkout@v4
+        with:
+          repository: gravion-ux/gravion-github-bot
+          path: .gravion-bot
+      - uses: actions/github-script@v7
+        env:
+          ALLOW_OWNER: ${{ inputs.allow_owner }}
+        with:
+          script: |
+            const bot = require('./.gravion-bot/src/bot.js');
+            await bot.run({ github, context, core }, { allowOwner: process.env.ALLOW_OWNER === 'true' });

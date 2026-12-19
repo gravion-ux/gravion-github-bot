@@ -1,0 +1,60 @@
+# Gravion Bot
+
+Gravion Bot is the automated community helper for repositories maintained by
+**Priyanshu Kumar Thakur** ([gravion-ux](https://github.com/gravion-ux)).
+It is a bot, not a person, and it says so in every message.
+
+It runs entirely on GitHub Actions — no server, no hosting cost.
+
+## What it does
+
+- **Pull request opened** — posts one welcome/thanks comment, with a special
+  greeting for a first-time contributor.
+- **Issue opened** — posts one welcome comment and applies suggested labels
+  (`bug`, `enhancement`, `documentation`, `question`, `security`) only when
+  those labels already exist in the repository.
+- **Pull request merged** — posts one thank-you/credit comment.
+- **CI finished on a pull request** — posts one checks summary per commit.
+
+## What it never does
+
+- It never comments twice: every message carries a hidden marker and the bot
+  checks existing comments before posting.
+- It stays quiet on the repository owner's own issues and pull requests
+  (except in this repository, where owner greeting is enabled for live tests).
+- It never checks out or executes contributor code. Only this repository's
+  own bot code runs, which keeps `pull_request_target` safe.
+- It never merges, closes, or edits anyone's work.
+
+## Install in a repository
+
+Copy [`examples/gravion-bot-caller.yml`](examples/gravion-bot-caller.yml) to
+`.github/workflows/gravion-bot.yml` in the target repository. That is the
+whole install — the logic lives here and updates centrally.
+
+If the repository's CI workflow is not named `CI`, change the `workflows:`
+line in the caller file to match, or remove the `workflow_run` block.
+
+## Turn it off
+
+Delete `.github/workflows/gravion-bot.yml` from the repository, or disable
+the workflow in the repository's Actions tab. Nothing else to clean up.
+
+## Honest limits
+
+- Comments appear as `github-actions[bot]`, the standard identity for
+  Actions-based bots. A custom bot name/avatar would need a GitHub App,
+  which needs a server or a hosted endpoint.
+- Label suggestions are simple keyword matches, not judgement.
+- The CI summary only fires for pull requests from branches in the same
+  repository; fork pull requests are not attached to workflow runs.
+- First-contribution detection uses GitHub search and can occasionally be
+  wrong for very new accounts.
+
+## Tests
+
+```bash
+node --test "tests/*.test.js"
+```
+
+MIT licensed. Built and maintained by Priyanshu Kumar Thakur.

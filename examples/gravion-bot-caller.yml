@@ -1,0 +1,19 @@
+name: Gravion Bot
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened, closed]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  greet:
+    uses: gravion-ux/gravion-github-bot/.github/workflows/gravion-bot.yml@main
