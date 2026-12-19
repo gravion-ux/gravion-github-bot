@@ -69,3 +69,5 @@ node --test tests/bot.test.js
 ```
 
 MIT licensed. Built and maintained by Priyanshu Kumar Thakur.
+
+Live-tested on 19 Dec 2026: issue welcome, label suggestion, PR welcome and merge thanks verified in this repository.
