@@ -162,9 +162,38 @@ function renderScanBody(sha, scan, risk) {
   return lines.join('\n');
 }
 
+
+// Gravion local runs in learning/shadow mode by default: it scores the diff
+// and records aggregate metadata for training, but never posts findings.
+// The hosted provider (Qwen in the maintainer setup) does the real review.
+// Posting from the local model requires the explicit opt-in
+// GRAVION_LOCAL_MODE=active together with GRAVION_AI_PROVIDER=gravion-local.
+function gravionShadowMode(env = process.env) {
+  return String(env.GRAVION_LOCAL_MODE || 'shadow').toLowerCase() !== 'active';
+}
+function recordGravionShadow({ core, pr, files }) {
+  const result = gravionLocal.analyzeAddedLines(files);
+  const findings = result.findings || [];
+  const categories = {};
+  for (const f of findings) categories[f.category] = (categories[f.category] || 0) + 1;
+  const avgConfidence = findings.length
+    ? Math.round((findings.reduce((sum, f) => sum + (f.confidence || 0), 0) / findings.length) * 100) / 100
+    : 0;
+  const record = {
+    event: 'gravion_shadow_score', mode: 'shadow', posted: false,
+    pr: pr?.number || null, findings: findings.length, categories, avgConfidence,
+    weights: gravionLocal.weightsMeta,
+  };
+  core.info(JSON.stringify(record));
+  return record;
+}
+
 async function reviewPullRequest({ github, context, env = process.env, config, core = { info() {}, warning() {} } }) {
-  const localWanted = config.features.aiPullRequestReview && env.GRAVION_AI_PROVIDER === 'gravion-local';
-  const aiWanted = config.features.aiPullRequestReview && (getAiSettings(env).enabled || localWanted);
+  const hostedWanted = config.features.aiPullRequestReview && getAiSettings(env).enabled;
+  const localSelected = env.GRAVION_AI_PROVIDER === 'gravion-local';
+  const shadowWanted = config.features.aiPullRequestReview && gravionShadowMode(env);
+  const localWanted = config.features.aiPullRequestReview && localSelected && !gravionShadowMode(env) && !hostedWanted;
+  const aiWanted = hostedWanted || localWanted;
   const scanWanted = config.features.securityScan !== false;
   if (!aiWanted && !scanWanted) return { status: 'disabled' };
   const { owner, repo } = context.repo;
@@ -192,10 +221,11 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     const { available, addedLines } = buildDiffContext(files, config.limits.maxDiffChars);
     if (!available.length) return { status: 'no-safe-diff' };
 
+    const gravionShadow = shadowWanted ? recordGravionShadow({ core, pr, files: available }) : null;
     const risk = assessRisk(allFiles, pr.additions || 0, pr.deletions || 0);
     const scan = scanWanted ? scanFiles(allFiles, { maxFindings: config.limits.maxInlineFindings }) : { findings: [], totalFindings: 0, score: 0 };
     if (!aiWanted) {
-      if (config.dryRun) return { status: 'dry-run', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score };
+      if (config.dryRun) return { status: 'dry-run', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score, gravionShadow };
       await github.rest.pulls.createReview({
         owner, repo, pull_number: pr.number, commit_id: pr.head.sha, event: 'COMMENT',
         body: renderScanBody(pr.head.sha, scan, risk),
@@ -204,7 +234,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
           body: `**${f.severity.toUpperCase()} · security scan**\n\n**${f.title}**\n\n${f.advice}`,
         })),
       });
-      return { status: 'scan-published', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score };
+      return { status: 'scan-published', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score, gravionShadow };
     }
     const prompts = reviewPrompt(available, risk);
     const analysis = localWanted ? gravionLocal.analyzeAddedLines(available) : await requestJson({ ...prompts, env, core });
@@ -233,7 +263,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       body += '\n\n**Deterministic security scan:** ' + scan.score + '/100 — ' +
         scan.findings.map((f) => `${f.severity} ${f.path}:${f.line} ${f.title}`).join('; ') + '.';
     }
-    if (config.dryRun) return { status: 'dry-run', findings: findings.length, risk: risk.level, scanScore: scan.score };
+    if (config.dryRun) return { status: 'dry-run', findings: findings.length, risk: risk.level, scanScore: scan.score, gravionShadow };
     const comments = findings.map((finding) => ({
       path: finding.path,
       line: finding.line,
@@ -245,7 +275,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       owner, repo, pull_number: pr.number, commit_id: pr.head.sha, event: 'COMMENT', body, comments,
     });
     core.info(JSON.stringify({ event: 'ai_review_published', pr: pr.number, risk: risk.level, findings: findings.length, files: available.length }));
-    return { status: 'published', findings: findings.length, risk: risk.level };
+    return { status: 'published', findings: findings.length, risk: risk.level, gravionShadow };
   } catch (error) {
     core.warning?.(`AI PR review skipped safely: ${String(error.message || error).slice(0, 220)}`);
     return { status: 'failed-safely' };
@@ -255,5 +285,5 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
 module.exports = {
   REVIEW_MARKER, SCAN_MARKER, renderScanBody, parseAddedLines, assessRisk, buildDiffContext,
   normalizeFindings, reviewPrompt, verificationPrompt, renderReviewBody,
-  reviewPullRequest,
+  reviewPullRequest, gravionShadowMode, recordGravionShadow,
 };

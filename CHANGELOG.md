@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Gravion local provider added in learning/shadow mode by default: scores diffs and records aggregate `gravion_shadow_score` metadata for training, never posts findings; hosted provider does the real review. Local posting requires explicit `GRAVION_LOCAL_MODE=active` opt-in.
+- Useful-only audit: dead modules wired into runtime or removed.
+
 ## v3.0.0 — 2026-12-19
 
 - Security: SSRF provider-URL validation, prompt-injection detection, untrusted-content wrapping, expanded secret redaction and sensitive paths.
