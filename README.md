@@ -159,3 +159,20 @@ AI is optional and generic: any compatible HTTPS endpoint the repository adminis
 ## Safe upgrade
 
 Upgrade by reviewing the changelog, testing on a low-risk repository with AI disabled first, then pinning the caller workflow to the new release's full commit SHA. Roll back by restoring the previous SHA pin. Configuration (`.gravion.json`) is backward compatible.
+
+## Gravion local provider — learning/shadow mode (default)
+
+The bundled Gravion review model runs in **learning/shadow mode by default**:
+on every AI review it scores the diff locally and records only aggregate
+metadata in the workflow log (`gravion_shadow_score`: finding count,
+categories, average confidence, weights metadata — no code, no diff). Its
+findings are **never posted**. The hosted provider configured by the
+maintainer (Qwen in the maintainer setup) does the real review work, and the
+shadow scores feed the training lane so the local model keeps learning.
+
+It is trained on verified bot findings plus teacher-labelled patterns
+(427 rows, 95.3% held-out accuracy, 5/5 planted benchmark); weights are
+~5 KB and inference is local, no API key or network. Posting findings from
+the local model is an explicit opt-in only:
+`GRAVION_AI_PROVIDER=gravion-local` together with `GRAVION_LOCAL_MODE=active`
+(and even then a configured hosted provider takes precedence).
