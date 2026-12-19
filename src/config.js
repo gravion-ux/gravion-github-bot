@@ -23,7 +23,6 @@ const DEFAULT_CONFIG = Object.freeze({
     commands: true,
     dependencySummaries: true,
     mergeConflictNotices: true,
-    changelog: false,
     repoHealth: false,
     duplicateIssueHints: true,
     discussions: true,
@@ -44,7 +43,6 @@ const DEFAULT_CONFIG = Object.freeze({
     verifyFindings: true,
     includeLowSeverity: false,
     profile: 'balanced',
-    adjudication: false,
   }),
 });
 
@@ -68,7 +66,6 @@ function mergeConfig(input = {}) {
   if (typeof source.review?.verifyFindings === 'boolean') review.verifyFindings = source.review.verifyFindings;
   if (typeof source.review?.includeLowSeverity === 'boolean') review.includeLowSeverity = source.review.includeLowSeverity;
   if (['fast','balanced','deep','security'].includes(source.review?.profile)) review.profile = source.review.profile;
-  if (typeof source.review?.adjudication === 'boolean') review.adjudication = source.review.adjudication;
   const dryRun = typeof source.dryRun === 'boolean' ? source.dryRun : false;
   return { version: 1, features, limits, review, dryRun };
 }

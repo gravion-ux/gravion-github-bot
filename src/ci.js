@@ -2,6 +2,7 @@
 
 const { requestJson, getAiSettings } = require('./ai');
 const { clampText, safeCommentText } = require('./security');
+const { classifyCiFailure } = require('./automation');
 
 const CI_MARKER = (runId) => `<!-- gravion-bot:ci-diagnosis:${runId} -->`;
 
@@ -63,7 +64,7 @@ async function diagnoseWorkflowRun({ github, context, env = process.env, config,
     '',
     `Workflow **${safeCommentText(workflowRun.name || 'CI', 120)}** completed with **${outcome.toUpperCase()}**.`,
     `Run: ${workflowRun.html_url || 'open the Actions tab for details'}`,
-    failedJobs.length ? '' : '',
+    failedJobs.length ? `Failure category (from job/step names): **${classifyCiFailure(failedJobs.map((j) => `${j.name} ${(j.failedSteps||[]).join(' ')}`).join(' '))}**.` : '',
     ...failedJobs.flatMap((job) => [`- **${job.name}**${job.failedSteps.length ? ` — failed step(s): ${job.failedSteps.join(', ')}` : ''}`]),
     diagnosis ? `\n${diagnosis}` : '',
     workflowRun.conclusion === 'failure' ? '\n_The bot sees job/step metadata, not raw logs. Open the run above to confirm the actual failure before changing code._' : '',

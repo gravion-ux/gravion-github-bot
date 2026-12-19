@@ -17,7 +17,6 @@ const FEATURE_LABELS = Object.freeze({
   commands: 'Maintainer slash commands (/gravion …)',
   dependencySummaries: 'Dependency PR summaries',
   mergeConflictNotices: 'Merge conflict notifications',
-  changelog: 'Release changelog generation',
   repoHealth: 'Repository health reports',
   duplicateIssueHints: 'Duplicate issue hints',
   discussions: 'GitHub Discussions welcome',

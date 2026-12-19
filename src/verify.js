@@ -30,23 +30,4 @@ function scoreFinding(f) {
   const conf = Math.min(1, Math.max(0, f.confidence ?? 0.5));
   return Number((sev * 0.55 + conf * 0.45).toFixed(3));
 }
-function adjudicate(primary, verifier, third = null, { profileName = 'balanced' } = {}) {
-  const p = profile(profileName);
-  const vKeys = new Map((verifier || []).map((f) => [findingKey(f), f]));
-  const tKeys = new Map((third || []).map((f) => [findingKey(f), f]));
-  const out = [];
-  for (const f of dedupeFindings(primary || [])) {
-    const votes = 1 + (vKeys.has(findingKey(f)) ? 1 : 0) + (tKeys.has(findingKey(f)) ? 1 : 0);
-    const needed = p.adjudication && ['critical', 'high'].includes(f.severity) ? 2 : (p.verifier ? 2 : 1);
-    const kind = classifyFinding(f);
-    if (p.securityOnly && kind === 'style') continue;
-    if ((f.confidence ?? 0) < p.minimumConfidence && kind !== 'confirmed_defect') continue;
-    out.push({ ...f, kind, score: scoreFinding(f), votes, verified: votes >= needed,
-      publishable: votes >= needed && kind !== 'speculative' });
-  }
-  return out.filter((f) => f.publishable).sort((a, b) => b.score - a.score).slice(0, p.maxFindings);
-}
-function suggestedTest(f) {
-  return `Add a regression test covering ${f.path}:${f.line} — ${String(f.title || 'the finding').slice(0, 120)} — asserting the fixed behaviour and the failing input from the review.`;
-}
-module.exports = { PROFILES, profile, findingKey, dedupeFindings, validateExactLine, classifyFinding, scoreFinding, adjudicate, suggestedTest };
+module.exports = { PROFILES, profile, findingKey, dedupeFindings, validateExactLine, classifyFinding, scoreFinding };
