@@ -1,4 +1,4 @@
-# Gravion Bot
+# Gravion Bot (`gravionbot`)
 
 Gravion Bot is the automated community helper for repositories maintained by
 **Priyanshu Kumar Thakur** ([gravion-ux](https://github.com/gravion-ux)).
@@ -8,12 +8,20 @@ It runs entirely on GitHub Actions — no server, no hosting cost.
 
 ## What it does
 
-- **Pull request opened** — posts one welcome/thanks comment, with a special
-  greeting for a first-time contributor.
-- **Issue opened** — posts one welcome comment and applies suggested labels
+- **Pull request opened** — posts one welcome/thanks comment with a review
+  checklist, a special greeting for a first-time contributor, and a size
+  label (`size/XS` to `size/XL`) based on changed lines.
+- **Issue opened** — posts one welcome comment, applies suggested labels
   (`bug`, `enhancement`, `documentation`, `question`, `security`) only when
-  those labels already exist in the repository.
-- **Pull request merged** — posts one thank-you/credit comment.
+  those labels already exist in the repository, and points at possibly
+  related earlier issues so duplicates are easy to spot.
+- **Security issue** — directs the reporter to private disclosure
+  (`security/advisories/new`) and asks them not to post exploit details or
+  other users' data in public.
+- **Pull request merged** — posts one thank-you/credit comment and suggests
+  open `good first issue` items as a next contribution.
+- **Stale items** — after 21 quiet days, one gentle reminder per item per
+  month (at most 3 per sweep; owner and bot items are never nudged).
 - **CI finished on a pull request** — posts one checks summary per commit.
 
 ## What it never does

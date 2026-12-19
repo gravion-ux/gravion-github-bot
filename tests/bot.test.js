@@ -98,3 +98,56 @@ test('sweep greets open PRs and thanks merged ones, skips owner', async () => {
   assert.equal(out, 'sweep');
   assert.deepEqual(calls.comments.map((c) => c.issue_number), [10, 11]);
 });
+
+test('size labels by changed lines', () => {
+  assert.equal(bot.sizeLabel(5, 5).name, 'size/XS');
+  assert.equal(bot.sizeLabel(60, 40).name, 'size/S');
+  assert.equal(bot.sizeLabel(300, 200).name, 'size/M');
+  assert.equal(bot.sizeLabel(900, 100).name, 'size/L');
+  assert.equal(bot.sizeLabel(2000, 0).name, 'size/XL');
+  assert.ok(bot.welcomePrBody('alice', false, 'gravion-ux/x', { name: 'size/S', total: 42 }).includes('size/S'));
+});
+
+test('security issue gets private disclosure pointer', () => {
+  assert.equal(bot.isSecurityIssue('Auth bypass vulnerability', ''), true);
+  assert.equal(bot.isSecurityIssue('Button colour', 'make it blue'), false);
+  const body = bot.welcomeIssueBody('alice', ['security'], 'gravion-ux/x', { security: true });
+  assert.ok(body.includes('security/advisories/new'));
+  assert.ok(body.includes('do not post exploit details'));
+});
+
+test('similar issues and next-issue suggestions render', () => {
+  const body = bot.welcomeIssueBody('alice', [], 'gravion-ux/x',
+    { similar: [{ number: 7, title: 'Crash on upload' }] });
+  assert.ok(body.includes('#7 Crash on upload'));
+  assert.ok(body.includes('duplicates'));
+  const merged = bot.mergedBody('alice', 'gravion-ux/x', [{ number: 9, title: 'Add tests' }]);
+  assert.ok(merged.includes('#9 Add tests'));
+});
+
+test('stale detection and monthly bucket', () => {
+  const now = new Date('2026-12-19T00:00:00Z');
+  assert.equal(bot.isStale('2026-11-01T00:00:00Z', now), true);
+  assert.equal(bot.isStale('2026-12-18T00:00:00Z', now), false);
+  assert.equal(bot.staleBucket(now), '2026-12');
+  assert.ok(bot.staleBody('alice', 'issue', 'gravion-ux/x').includes(bot.MARKERS.stale(bot.staleBucket(new Date()))));
+});
+
+test('sweep applies size label and nudges stale once', async () => {
+  const { github, calls } = fakeGithub();
+  github.rest.pulls = {
+    list: async () => [{ number: 20, state: 'open', merged_at: null, user: { login: 'alice' }, labels: [] }],
+    get: async () => ({ data: { additions: 30, deletions: 10 } }),
+  };
+  github.rest.issues.createLabel = async () => {};
+  github.rest.issues.listForRepo = async () => ([
+    { number: 21, updated_at: '2026-10-01T00:00:00Z', user: { login: 'bob' } },
+    { number: 22, updated_at: '2026-12-19T00:00:00Z', user: { login: 'carol' } },
+    { number: 23, updated_at: '2026-10-01T00:00:00Z', user: { login: 'gravion-ux' } },
+  ]);
+  const out = await bot.run({ github, core, context: ctx('workflow_dispatch', {}) });
+  assert.equal(out, 'sweep');
+  assert.ok(calls.labels.some((l) => l.labels.includes('size/S')));
+  const stale = calls.comments.filter((c) => c.body.includes('gravion-bot:stale:'));
+  assert.deepEqual(stale.map((c) => c.issue_number), [21]);
+});
