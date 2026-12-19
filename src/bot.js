@@ -138,7 +138,7 @@ async function run({ github, context, core }, options = {}) {
     return 'issue';
   }
 
-  if ((event === 'pull_request' || event === 'pull_request_target') && payload.action === 'opened') {
+  if ((event === 'pull_request' || event === 'pull_request_target') && (payload.action === 'opened' || payload.action === 'reopened')) {
     const pr = payload.pull_request;
     if (shouldSkip(pr.user.login, allowOwner)) return 'skipped-pr';
     const first = await isFirstContribution(github, owner, repo, pr.user.login);
