@@ -29,3 +29,15 @@ This is a replacement source snapshot based on the existing `gravion-ux/gravionb
 5. Test on a low-risk repository with AI disabled first. Configure the provider key only after approving the provider's data-handling terms.
 
 The archive is tested locally with 29 automated tests and YAML/JSON syntax checks. It has not been pushed to GitHub or run against a live AI provider from this environment.
+
+## v2.1.0 upgrade (from v2.0.0)
+
+Backward compatible: `.gravion.json` format, action inputs, markers and comment formats are unchanged.
+
+1. Review the v2.1.0 changelog and this PR diff; do not merge without checking workflow permissions.
+2. Test on a low-risk repository with AI disabled first: PR opened/reopened/synchronize/closed, issue opened, scheduled sweep, and feature toggles off/on.
+3. After merge and a reviewed release, pin consumer workflows to the release's **full commit SHA** (immutable), not `@main` or a movable tag.
+4. Enable AI only after approving the provider's data-handling terms; set key (secret), model and HTTPS base URL (variables). No provider is bundled or claimed production-ready.
+5. Rollback: restore the previous SHA pin in the caller workflow. No data migration is involved.
+
+Note: some public repositories see `pull_request_target` runs blocked at startup (observed December 2026). Keep the scheduled sweep in the caller workflow as the fallback.

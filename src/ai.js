@@ -5,7 +5,7 @@ const { redactSecrets, clampText } = require('./security');
 function parseJsonContent(content) {
   if (typeof content !== 'string') throw new Error('AI response content was not text');
   const cleaned = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  return JSON.parse(cleaned);
+  try { return JSON.parse(cleaned); } catch { throw new Error('AI provider returned invalid JSON'); }
 }
 
 function getAiSettings(env = process.env) {
@@ -23,6 +23,24 @@ function getAiSettings(env = process.env) {
   return { enabled: Boolean(apiKey && model && secureBaseUrl), secureBaseUrl, apiKey, model, baseUrl, timeoutMs, maxTokens };
 }
 
+function safeProviderError(error, apiKey) {
+  let message = String(error?.message || error || 'AI request failed');
+  if (apiKey) message = message.split(apiKey).join('[REDACTED]');
+  return redactSecrets(message).slice(0, 220);
+}
+function retryAfterMs(response) {
+  const raw = response?.headers?.get?.('retry-after');
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(5000, seconds * 1000);
+  return 350;
+}
+async function readProviderJson(response) {
+  let data;
+  try { data = await response.json(); } catch { throw new Error('AI provider returned a non-JSON response'); }
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) throw new Error('AI provider returned an empty or malformed response');
+  return parseJsonContent(content);
+}
 async function requestJson({ system, user, model, env = process.env, fetchImpl = globalThis.fetch, core = { warning() {} } }) {
   const settings = getAiSettings(env);
   if (!settings.enabled) return null;
@@ -54,8 +72,11 @@ async function requestJson({ system, user, model, env = process.env, fetchImpl =
         signal: AbortSignal.timeout(settings.timeoutMs),
       });
       if (!response.ok) {
-        const error = new Error(`AI provider returned HTTP ${response.status}`);
+        const error = new Error(response.status === 429
+          ? 'AI provider rate limit reached (HTTP 429); deterministic fallback will be used'
+          : `AI provider returned HTTP ${response.status}`);
         error.status = response.status;
+        error.retryAfterMs = retryAfterMs(response);
         if (response.status === 429 || response.status >= 500) throw error;
         if (response.status === 400 && payload.response_format) {
           delete payload.response_format;
@@ -70,22 +91,24 @@ async function requestJson({ system, user, model, env = process.env, fetchImpl =
             fallbackError.status = fallback.status;
             throw fallbackError;
           }
-          const fallbackData = await fallback.json();
-          return parseJsonContent(fallbackData?.choices?.[0]?.message?.content);
+          return readProviderJson(fallback);
         }
         throw error;
       }
-      const data = await response.json();
-      return parseJsonContent(data?.choices?.[0]?.message?.content);
+      return readProviderJson(response);
     } catch (error) {
       lastError = error;
-      const retryable = error?.status === 429 || error?.status >= 500 || error?.name === 'TimeoutError' || error?.name === 'TypeError';
+      const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      if (timedOut) lastError = new Error(`AI provider timed out after ${settings.timeoutMs}ms; deterministic fallback will be used`);
+      const retryable = error?.status === 429 || error?.status >= 500 || timedOut || error?.name === 'TypeError';
       if (!retryable || attempt === 1) break;
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      await new Promise((resolve) => setTimeout(resolve, error?.retryAfterMs ?? 350));
     }
   }
-  core.warning?.(`AI request failed safely: ${String(lastError?.message || lastError).slice(0, 220)}`);
-  throw lastError || new Error('AI request failed');
+  const safe = new Error(safeProviderError(lastError, settings.apiKey));
+  if (lastError?.status) safe.status = lastError.status;
+  core.warning?.(`AI request failed safely: ${safe.message}`);
+  throw safe;
 }
 
-module.exports = { parseJsonContent, getAiSettings, requestJson };
+module.exports = { parseJsonContent, getAiSettings, requestJson, safeProviderError, retryAfterMs };

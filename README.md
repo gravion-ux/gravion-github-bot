@@ -1,4 +1,4 @@
-# Gravion Bot v2
+# Gravion Bot v2.1
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
@@ -29,7 +29,9 @@ Gravion Bot is deliberately **assistive, not autonomous with write access to sou
 - AI is not called unless both `GRAVION_AI_API_KEY` and `GRAVION_AI_MODEL` are configured by a repository administrator.
 - The bot uses least-privilege workflow permissions and pins third-party GitHub Actions to full commit SHAs.
 
-`pull_request_target` is a privileged event. This workflow uses it only to run trusted default-branch bot code and call GitHub APIs. **Do not add a checkout of `github.event.pull_request.head.sha`, nor run build/test scripts from the contributor's branch in this job.**
+`pull_request_target` is a privileged event (opened/reopened/synchronize/closed). This workflow uses it only to run trusted default-branch bot code and call GitHub APIs. **Do not add a checkout of `github.event.pull_request.head.sha`, nor run build/test scripts from the contributor's branch in this job.**
+
+**Known limitation (observed December 2026):** some public repositories see `pull_request_target` runs blocked or failing at startup. That is why the caller workflow also keeps a 30-minute scheduled sweep: welcomes, size labels and merge thanks still happen, just delayed, instead of the bot silently doing nothing. Duplicate-comment markers make the event path and the sweep safe to run together.
 
 ## Install in another repository
 
@@ -38,7 +40,7 @@ Gravion Bot is deliberately **assistive, not autonomous with write access to sou
 3. In the target repository's **Settings → Secrets and variables → Actions**, add the optional AI settings below.
 4. Make sure the repository's CI workflow is named `CI`, or change the `workflows: ["CI"]` entry in the caller file to the exact workflow name.
 
-The workflow invokes Gravion Bot as a **public composite GitHub Action** (`uses: gravion-ux/gravionbot@main`). GitHub loads the trusted action bundle directly, so no cross-repository checkout, personal access token, persistent server, or contributor-code execution is required. For production, replace `@main` with a reviewed release tag or full commit SHA after you publish the release.
+The workflow invokes Gravion Bot as a **public composite GitHub Action** (`uses: gravion-ux/gravionbot@main`). GitHub loads the trusted action bundle directly, so no cross-repository checkout, personal access token, persistent server, or contributor-code execution is required. For production, pin to an **immutable full commit SHA** of a reviewed release (`uses: gravion-ux/gravionbot@<40-char-commit-sha>`). A tag or `@main` can move; a full SHA cannot.
 
 ### Optional AI provider settings
 
@@ -88,7 +90,7 @@ Set any feature to `false` to disable it. Raise `minimumConfidence` to make inli
 
 ## Validation status
 
-The current release-candidate bundle passes **30 automated tests**, JavaScript syntax checks, YAML/JSON parsing, and ZIP integrity checks in the local validation environment. This is not a substitute for a live GitHub Actions run or a real AI-provider smoke test. Before production rollout, publish a reviewed release, pin consumers to its full commit SHA, and validate permissions/events in a low-risk repository. See [`AUDIT.md`](AUDIT.md) for the current verification boundary.
+The current release-candidate bundle passes **42 automated tests**, JavaScript syntax checks, YAML/JSON parsing, and ZIP integrity checks in the local validation environment. This is not a substitute for a live GitHub Actions run or a real AI-provider smoke test. Before production rollout, publish a reviewed release, pin consumers to its full commit SHA, and validate permissions/events in a low-risk repository. See [`AUDIT.md`](AUDIT.md) for the current verification boundary.
 
 ## Local development
 
@@ -118,3 +120,26 @@ Disable the workflow in the repository's Actions tab or delete `.github/workflow
 ## License
 
 MIT. Maintained by Priyanshu Kumar Thakur ([gravion-ux](https://github.com/gravion-ux)).
+
+## Permissions
+
+The caller workflow requests only: `contents: read`, `issues: write`, `pull-requests: write`, `actions: read`. No `contents: write`, no admin, no PAT. The bot's own live workflow additionally checks out only the trusted default branch with `persist-credentials: false` and `fetch-depth: 1`, with `actions/checkout` pinned to a full commit SHA.
+
+## Feature toggles
+
+In `.gravion.json`, set any of `welcomes`, `labels`, `staleReminders`, `aiIssueTriage`, `aiPullRequestReview`, `ciDiagnosis` to `false` to disable it. Toggles apply everywhere, including the scheduled sweep: disabled welcomes post no greetings or merge thanks, disabled labels make no size-label calls, and disabled features spend no GitHub API calls on that work.
+
+## AI provider behaviour and failures
+
+AI is optional and generic: any compatible HTTPS endpoint the repository administrator configures (key + model + base URL). No provider is bundled or endorsed, and no live provider is claimed production-ready without your own smoke test. On rate limits (HTTP 429, honoring `Retry-After`), timeouts, provider 5xx, or invalid/malformed JSON, the bot retries at most once, then falls back safely: keyword triage for issues, no review comment for PRs. Error messages never include the API key. Duplicate AI reviews for the same head SHA are prevented before any provider call, so repeated synchronize events do not spend quota.
+
+## Troubleshooting
+
+- **No PR welcome appears:** check whether the `pull_request_target` run was blocked at startup (see known limitation above); the 30-minute sweep should still greet. Check `features.welcomes` is not `false`, and that the author is not the repository owner or a bot (both are skipped by design; `allow-owner` exists for smoke tests only).
+- **No size label:** check `features.labels`; labels are created on first use.
+- **AI does nothing:** all three of key, model and HTTPS base URL must be set; check the workflow log for a safe `AI request failed safely` warning (it never prints the key).
+- **Duplicate comments:** markers prevent repeats; if you see one, file an issue with the comment links.
+
+## Safe upgrade
+
+Upgrade by reviewing the changelog, testing on a low-risk repository with AI disabled first, then pinning the caller workflow to the new release's full commit SHA. Roll back by restoring the previous SHA pin. Configuration (`.gravion.json`) is backward compatible.

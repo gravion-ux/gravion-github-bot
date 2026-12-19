@@ -1,6 +1,6 @@
 {
   "name": "gravionbot",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": false,
   "description": "Configurable, safety-first GitHub community automation with optional AI triage and verified pull request reviews.",
   "license": "MIT",
