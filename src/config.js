@@ -27,6 +27,8 @@ const DEFAULT_CONFIG = Object.freeze({
     duplicateIssueHints: true,
     discussions: true,
     reviewCoverage: false,
+    repoContext: true,
+    suggestedFixes: true,
   }),
   dryRun: false,
   limits: Object.freeze({

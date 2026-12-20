@@ -6,6 +6,8 @@ const { clampText, isSensitivePath, isSafeRepoPath, safeCommentText, redactSecre
 const { scanFiles } = require('./scan');
 const { dedupeFindings, classifyFinding, scoreFinding, profile, isSecurityFinding } = require('./verify');
 const { validateFindingsResponse } = require('./providers');
+const { buildRepoContext } = require('./context');
+const { suggestionBlock } = require('./fixes');
 
 const REVIEW_MARKER = (sha) => `<!-- gravion-bot:ai-review:${sha} -->`;
 const SCAN_MARKER = (sha) => `<!-- gravion-bot:security-scan:${sha} -->`;
@@ -139,7 +141,7 @@ function normalizeFindings(rawFindings, addedLines, config, options = {}) {
   return output.slice(0, config.limits.maxInlineFindings);
 }
 
-function reviewPrompt(diffContext, risk) {
+function reviewPrompt(diffContext, risk, repoContext = []) {
   return {
     system: [
       'You are Gravion, a conservative senior software engineer reviewing a GitHub pull request.',
@@ -147,14 +149,15 @@ function reviewPrompt(diffContext, risk) {
       'Find only concrete, actionable defects introduced by this diff: correctness, security, data loss, race conditions, broken compatibility, performance regressions, or missing critical validation.',
       'Do not report style preferences, speculative concerns, pre-existing issues, or findings you cannot tie to an exact added line.',
       'Only report a finding on an added line shown in the supplied patch. Include a precise explanation and a practical fix direction.',
+      'repoContext lists each changed file imports, defined symbols, known callers and recent commits. Use it to judge blast radius (a defect in a widely-called symbol is worse); never report a finding on a context file or line that is not an added line.',
       'Return a JSON object with keys: summary (string), findings (array of {path,line,severity,confidence,category,title,body,evidence,impact,recommendation}), suggested_tests (array of strings). Evidence must quote the exact added line.',
       'Severity must be critical, high, medium, or low. Confidence must be 0..1. If no defensible issue exists, return an empty findings array.',
     ].join(' '),
-    user: JSON.stringify({ risk, files: diffContext }),
+    user: JSON.stringify({ risk, files: diffContext, repoContext }),
   };
 }
 
-function verificationPrompt(diffContext, findings) {
+function verificationPrompt(diffContext, findings, repoContext = []) {
   return {
     system: [
       'You are an adversarial verifier for software code-review findings.',
@@ -163,7 +166,7 @@ function verificationPrompt(diffContext, findings) {
       'Keep only findings whose described failure is plausible and actionable from the evidence. When uncertain, reject.',
       'Return JSON only: {"approvedIndices":[integer,...]}. Indices refer to the findings array exactly as provided.',
     ].join(' '),
-    user: JSON.stringify({ files: diffContext, findings }),
+    user: JSON.stringify({ files: diffContext, findings, repoContext }),
   };
 }
 
@@ -282,11 +285,14 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
         body: renderScanBody(pr.head.sha, scan, risk),
         comments: scan.findings.filter((f) => addedLines.get(f.path)?.has(f.line)).map((f) => ({
           path: f.path, line: f.line, side: 'RIGHT',
-          body: `**${f.severity.toUpperCase()} · security scan**\n\n**${f.title}**\n\n${f.advice}`,
+          body: `**${f.severity.toUpperCase()} · security scan**\n\n**${f.title}**\n\n${f.advice}${config.features.suggestedFixes !== false ? suggestionBlock(addedTexts.get(f.path)?.get(f.line) || '', f.rule) : ''}`,
         })),
       });
       return { status: 'scan-published', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score, gravionShadow };
     }
+    const repoContext = (aiWanted && !localWanted && config.features.repoContext !== false)
+      ? await buildRepoContext({ github, owner, repo, files: available, core }).catch(() => [])
+      : [];
     let analysis; let usage = null;
     if (localWanted) {
       analysis = gravionLocal.analyzeAddedLines(available);
@@ -295,7 +301,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       for (let i = 0; i < available.length; i += (prof.chunkFiles || 20)) chunks.push(available.slice(i, i + (prof.chunkFiles || 20)));
       const merged = { summary: '', findings: [], suggested_tests: [] };
       for (const chunk of chunks) {
-        const prompts = reviewPrompt(chunk, risk);
+        const prompts = reviewPrompt(chunk, risk, repoContext);
         const result = await requestJsonWithUsage({ ...prompts, env, core });
         if (!result?.data) continue;
         if (!merged.summary) merged.summary = result.data.summary || '';
@@ -334,7 +340,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
           .map((f) => ({ ...f, verified: true, source: 'gravion-local-corroborated' }));
       } else {
         const verifyOnce = async (list) => {
-          const verifierPrompt = verificationPrompt(available, list);
+          const verifierPrompt = verificationPrompt(available, list, repoContext);
           const verification = await requestJson({ ...verifierPrompt, model: env.GRAVION_AI_VERIFIER_MODEL || undefined, env, core });
           if (!verification || !Array.isArray(verification.approvedIndices)) return null;
           const approved = new Set(verification.approvedIndices.filter(Number.isInteger));
@@ -364,7 +370,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       path: finding.path,
       line: finding.line,
       side: 'RIGHT',
-      body: `**${finding.severity.toUpperCase()} · ${finding.category} · confidence ${Math.round(finding.confidence * 100)}%${finding.verified ? ' · verified' : ' · unverified lead'}**\n\n**${finding.title}**\n\n${finding.body}${finding.evidence ? `\n\nEvidence: \`${safeCommentText(finding.evidence, 200)}\`` : ''}${finding.impact ? `\n\nImpact: ${finding.impact}` : ''}${finding.recommendation ? `\n\nRecommendation: ${finding.recommendation}` : ''}\n\n_Gravion AI Review — please verify._`,
+      body: `**${finding.severity.toUpperCase()} · ${finding.category} · confidence ${Math.round(finding.confidence * 100)}%${finding.verified ? ' · verified' : ' · unverified lead'}**\n\n**${finding.title}**\n\n${finding.body}${finding.evidence ? `\n\nEvidence: \`${safeCommentText(finding.evidence, 200)}\`` : ''}${finding.impact ? `\n\nImpact: ${finding.impact}` : ''}${finding.recommendation ? `\n\nRecommendation: ${finding.recommendation}` : ''}${config.features.suggestedFixes !== false ? suggestionBlock(addedTexts.get(finding.path)?.get(finding.line) || '') : ''}\n\n_Gravion AI Review — please verify._`,
     }));
 
     await github.rest.pulls.createReview({

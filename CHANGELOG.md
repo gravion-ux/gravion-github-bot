@@ -1,6 +1,23 @@
 # Changelog
 
-## v3.1.0 — unreleased (upgrade branch, not yet released)
+## v3.2.0 — 2026-12-20
+
+- Repo-context review: imports, defined symbols, callers via code search and
+  recent per-file history join the review and verification prompts
+  (`features.repoContext`, bounded, degrades to diff-only on API failure).
+- One-click suggested fixes on deterministic findings (TLS verification,
+  debug mode, weak hash, innerHTML sink) as GitHub suggestion blocks;
+  secret-bearing or judgement-call lines never get a guessed fix
+  (`features.suggestedFixes`).
+- Local CLI: `gravion review` reviews a unified diff from stdin or a file
+  with scan, risk, local caller context and suggested fixes; text/JSON
+  output, `--fail-on` exit codes. No GitHub or network needed.
+- action.yml inputs/env indentation repaired and Marketplace branding
+  added; listing pack in docs/marketplace-listing.md.
+- README badges, 30-second local demo, package metadata (bin, keywords).
+
+
+## v3.1.0 — 2026-12-20
 
 - Review profiles now change runtime behaviour: confidence threshold, diff
   budget, chunk size, verifier and adjudication passes, security-only filter.
@@ -83,7 +100,7 @@
 
 - Contributor welcomes, keyword label suggestions, first-contribution greetings, merge thank-you comments, stale reminders, PR size labels, duplicate issue hints, and CI summaries.
 
-## v3.1.0 — unreleased (upgrade branch, not yet released)
+## v3.1.0 — 2026-12-20
 
 - Review profiles now change runtime behaviour: confidence threshold, diff
   budget, chunk size, verifier and adjudication passes, security-only filter.

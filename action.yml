@@ -1,6 +1,9 @@
 name: Gravion Bot
 description: Safety-first GitHub community automation with optional AI triage, verified PR review, and CI diagnosis.
 author: gravion-ux
+branding:
+  icon: shield
+  color: purple
 inputs:
   ai-api-key:
     description: Optional API key for an compatible AI provider.

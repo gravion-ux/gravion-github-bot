@@ -1,10 +1,36 @@
-# Gravion Bot v3.1
+# Gravion Bot v3.2
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
 [![CI](https://github.com/gravion-ux/gravionbot/actions/workflows/ci.yml/badge.svg)](https://github.com/gravion-ux/gravionbot/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/gravion-ux/gravionbot)](https://github.com/gravion-ux/gravionbot/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-20%20%7C%2022%20%7C%2024-brightgreen.svg)](package.json)
 
-## What is new in v3.1
+## What is new in v3.2
+
+- **Repo-context review:** reviews now see each changed file's imports, defined symbols, known callers (code search) and recent commit history, so blast radius is judged, not just the diff. Bounded and best-effort; toggle `features.repoContext`.
+- **One-click suggested fixes:** where a deterministic rewrite exists (TLS verification back on, debug mode off, weak hash upgraded, `innerHTML` to `textContent`), findings carry a GitHub suggestion block a maintainer can apply in one click. Judgement calls never get a guessed fix; toggle `features.suggestedFixes`.
+- **Local CLI review:** `git diff | gravion review` runs the deterministic scan, change-risk and repo-context (local caller search) on your machine — no GitHub, no account, no network. `--format json` and `--fail-on high` for scripts and pre-push hooks.
+- Marketplace-ready action metadata (branding, validated inputs) and a listing pack in [`docs/marketplace-listing.md`](docs/marketplace-listing.md).
+
+## See it work (30 seconds, no account)
+
+```bash
+git clone https://github.com/gravion-ux/gravionbot && cd gravionbot
+printf 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,2 @@\n const x=1;\n+const h = createHash("sha1");\n' | node bin/gravion.js review
+```
+
+```text
+Gravion local review v3.2.0
+Files: 1 (+1/-0) · risk LOW (0/100) · scan score 15/100
+
+MEDIUM a.js:2 — Weak hash algorithm used
+  Use SHA-256+ for integrity and a password KDF (bcrypt/argon2/scrypt) for passwords.
+  Suggested fix: const h = createHash('sha256');
+```
+
+## What was new in v3.1
 
 - Security hardening: SSRF protection for provider URLs (private/metadata hosts blocked), prompt-injection detection and untrusted-content wrapping, expanded secret redaction (JWT, cloud/npm/PyPI/payment tokens, basic-auth URLs) and sensitive-path exclusions.
 - Review profiles (fast / balanced / deep / security), primary + verifier adjudication with optional third pass, confidence/severity scoring, confirmed vs potential-risk vs speculative vs style classification — speculative findings are never published as confirmed.
@@ -12,7 +38,7 @@
 - Provider infrastructure: exponential backoff with Retry-After, response-schema validation, safe fallback, token/cost accounting, provider health diagnostics.
 - GitHub API reliability: bounded pagination, idempotent-only retries, concurrency limits, duplicate-event guard, partial-failure recovery.
 - Structured redacted observability logs and metrics; dashboard repository overview.
-- 296 automated tests; CI matrix Node 20/22/24.
+- 296 automated tests at v3.1; CI matrix Node 20/22/24.
 - Deterministic scan covers 18 rule classes (eval, shell/SQL building, XSS sinks, TLS, weak crypto, insecure randomness, wildcard CORS, hardcoded secrets, SSRF, path traversal, unsafe deserialization, unverified JWT, open redirect, XXE, timing-unsafe secret compare, prototype-pollution merge, debug mode) with a reproducible benchmark fixture (`npm run benchmark`).
 
 ## What makes it different

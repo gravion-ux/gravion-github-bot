@@ -21,6 +21,8 @@ const FEATURE_LABELS = Object.freeze({
   duplicateIssueHints: 'Duplicate issue hints',
   discussions: 'GitHub Discussions welcome',
   reviewCoverage: 'PR review coverage reports',
+  repoContext: 'Repo-context review (imports, callers, history)',
+  suggestedFixes: 'One-click suggested fixes on findings',
 });
 
 const DEFAULT_SCHEDULE = '17,47 * * * *';
