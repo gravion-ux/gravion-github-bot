@@ -1,15 +1,31 @@
 'use strict';
 const PROFILES = Object.freeze({
-  fast: Object.freeze({ minimumConfidence: 0.85, maxFindings: 5, verifier: false, adjudication: false }),
-  balanced: Object.freeze({ minimumConfidence: 0.78, maxFindings: 8, verifier: true, adjudication: false }),
-  deep: Object.freeze({ minimumConfidence: 0.7, maxFindings: 12, verifier: true, adjudication: true }),
-  security: Object.freeze({ minimumConfidence: 0.72, maxFindings: 12, verifier: true, adjudication: true, securityOnly: true }),
+  fast: Object.freeze({ minimumConfidence: 0.85, maxFindings: 5, verifier: false, adjudication: false, maxDiffChars: 14000, chunkFiles: 10 }),
+  balanced: Object.freeze({ minimumConfidence: 0.78, maxFindings: 8, verifier: true, adjudication: false, maxDiffChars: 28000, chunkFiles: 20 }),
+  deep: Object.freeze({ minimumConfidence: 0.7, maxFindings: 12, verifier: true, adjudication: true, maxDiffChars: 60000, chunkFiles: 30 }),
+  security: Object.freeze({ minimumConfidence: 0.72, maxFindings: 12, verifier: true, adjudication: true, securityOnly: true, maxDiffChars: 60000, chunkFiles: 30 }),
 });
+const SECURITY_CATEGORIES = new Set(['security','auth','authentication','authorization','injection','xss','ssrf','secret','crypto','path-traversal','command-injection','sql-injection','access-control']);
+function isSecurityFinding(f) {
+  const cat = String(f.category || '').toLowerCase();
+  if (SECURITY_CATEGORIES.has(cat)) return true;
+  return /\b(security|injection|xss|ssrf|auth|secret|token|password|traversal|vulnerab|exploit|permission|access control)\b/i
+    .test(`${f.title || ''} ${f.body || ''}`);
+}
 function profile(name) { return PROFILES[name] || PROFILES.balanced; }
 function findingKey(f) { return `${f.path}:${f.line}:${String(f.title || '').toLowerCase().replace(/\W+/g, ' ').trim()}`; }
 function dedupeFindings(findings) {
   const seen = new Set(); const out = [];
-  for (const f of findings || []) { const k = findingKey(f); if (!seen.has(k)) { seen.add(k); out.push(f); } }
+  for (const f of findings || []) {
+    const exact = findingKey(f);
+    // Same line reworded, or same title within 3 lines, is one finding.
+    const sameLine = `${f.path}:${f.line}`;
+    const title = String(f.title || '').toLowerCase().replace(/\W+/g, ' ').trim();
+    const near = out.some((o) => o.path === f.path && Math.abs(o.line - f.line) <= 3 &&
+      String(o.title || '').toLowerCase().replace(/\W+/g, ' ').trim() === title);
+    if (seen.has(exact) || seen.has(sameLine) || near) continue;
+    seen.add(exact); seen.add(sameLine); out.push(f);
+  }
   return out;
 }
 function validateExactLine(finding, addedLines) {
@@ -30,4 +46,4 @@ function scoreFinding(f) {
   const conf = Math.min(1, Math.max(0, f.confidence ?? 0.5));
   return Number((sev * 0.55 + conf * 0.45).toFixed(3));
 }
-module.exports = { PROFILES, profile, findingKey, dedupeFindings, validateExactLine, classifyFinding, scoreFinding };
+module.exports = { PROFILES, profile, findingKey, dedupeFindings, validateExactLine, classifyFinding, scoreFinding, isSecurityFinding, SECURITY_CATEGORIES };

@@ -84,7 +84,7 @@ test('retrySafe never retries unsafe writes', async () => { let n = 0;
 
 // Verification / adjudication
 const F = (over = {}) => ({ path: 'src/a.js', line: 10, title: 'Null deref', severity: 'high', confidence: 0.9, ...over });
-test('dedupe findings by path line title', () => assert.equal(ver.dedupeFindings([F(), F(), F({ line: 11 })]).length, 2));
+test('dedupe findings by path line title', () => assert.equal(ver.dedupeFindings([F(), F(), F({ line: 20 })]).length, 2));
 test('exact added-line validation', () => {
   const added = new Map([['src/a.js', new Set([10, 12])]]);
   assert.equal(ver.validateExactLine(F(), added).ok, true);

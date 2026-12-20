@@ -1,6 +1,6 @@
 'use strict';
 /* Gravion local review provider: trained on bot verified findings + teacher
-   data (427 rows, held-out accuracy in weights). No API key, no network.
+   data (341 rows in bundled weights, held-out accuracy in weights metadata). No API key, no network.
    Hybrid: a finding is emitted only when a deterministic pattern rule AND
    the trained classifier agree on the class — speculative never confirmed. */
 const W = require('./gravion-weights.json');
@@ -35,10 +35,10 @@ function analyzeAddedLines(files){
         for(const [cls,sev,re,title,advice] of RULES){
           if(!re.test(code)) continue;
           const pred=classify(code);
-          if(pred.class!==cls && pred.confidence>0.6) continue; // disagreement -> speculative, skip
+          if(pred.class!==cls) continue; // disagreement -> local prediction only, never emitted as a finding
           findings.push({path:f.filename,line,severity:sev,category:cls,title,
             body:`${title}. ${advice}`,confidence:Math.round(pred.confidence*100)/100,
-            evidence:'pattern+classifier agree'});
+            evidence:code.trim().slice(0,160),impact:'See title; local pattern+classifier prediction, not independently verified.',recommendation:advice,source:'gravion-local-prediction',verified:false});
           break;
         }
       } else if(!raw.startsWith('-')) line+=1;

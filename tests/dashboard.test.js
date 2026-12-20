@@ -65,10 +65,10 @@ test('safeRef accepts tags, branches and SHAs', () => {
 });
 
 test('safeRef rejects injection attempts', () => {
-  assert.equal(safeRef('v2\n  - run: evil'), 'v2');
-  assert.equal(safeRef('../etc'), 'v2');
-  assert.equal(safeRef(''), 'v2');
-  assert.equal(safeRef(null), 'v2');
+  assert.equal(safeRef('v2\n  - run: evil'), 'v3');
+  assert.equal(safeRef('../etc'), 'v3');
+  assert.equal(safeRef(''), 'v3');
+  assert.equal(safeRef(null), 'v3');
 });
 
 test('safeSchedule accepts five-field cron', () => {

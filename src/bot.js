@@ -1,13 +1,13 @@
 'use strict';
 
-// Gravion Bot v2.1 — serverless GitHub automation. Contributor code is never executed.
+// Gravion Bot — serverless GitHub automation. Contributor code is never executed.
 const { loadConfig } = require('./config');
 const { triageIssue } = require('./triage');
 const { reviewPullRequest } = require('./review');
 const { diagnoseWorkflowRun } = require('./ci');
 const { handleCommand } = require('./commands');
 const { safeCommentText } = require('./security');
-const { dependencySummary, mergeConflictNotice, discussionWelcome, staleDecision, duplicateCandidates } = require('./automation');
+const { dependencySummary, mergeConflictNotice, discussionWelcome, DISCUSSION_MARKER, staleDecision, duplicateCandidates } = require('./automation');
 const { createLogger } = require('./observability');
 const { retrySafe } = require('./github-api');
 
@@ -371,8 +371,19 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
     if (shouldSkip(d?.user?.login, allowOwner, owner)) return 'skipped-discussion';
     // Discussions use GraphQL; without it, log honestly instead of faking a post.
     if (!github.graphql || !d?.node_id) { log.warn('discussion_no_graphql', {}); return 'discussion-unsupported'; }
-    await github.graphql('mutation($id:ID!,$body:String!){addDiscussionComment(input:{discussionId:$id,body:$body}){comment{id}}}',
-      { id: d.node_id, body: discussionWelcome(d.user.login) });
+    try {
+      // Idempotency: a redelivered discussion event must not welcome twice.
+      const existing = await github.graphql(
+        'query($id:ID!){node(id:$id){... on Discussion{comments(first:50){nodes{body}}}}}',
+        { id: d.node_id });
+      const bodies = existing?.node?.comments?.nodes || [];
+      if (bodies.some((c) => String(c.body || '').includes(DISCUSSION_MARKER))) return 'discussion-already-welcomed';
+      await github.graphql('mutation($id:ID!,$body:String!){addDiscussionComment(input:{discussionId:$id,body:$body}){comment{id}}}',
+        { id: d.node_id, body: discussionWelcome(d.user.login) });
+    } catch (error) {
+      log.warn('discussion_failed', { error: String(error.message || error).slice(0, 160) });
+      return 'discussion-failed-safely';
+    }
     return 'discussion';
   }
   log.info('noop', { action: payload.action || null });

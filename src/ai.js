@@ -33,14 +33,65 @@ function retryAfterMs(response) {
   if (Number.isFinite(seconds) && seconds >= 0) return Math.min(5000, seconds * 1000);
   return 350;
 }
+const MAX_RESPONSE_BYTES = 512 * 1024;
 async function readProviderJson(response) {
+  const declared = Number(response?.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+    throw new Error('AI provider response exceeded the size limit');
+  }
+  let raw;
+  if (typeof response.text === 'function') {
+    raw = await response.text();
+    if (raw.length > MAX_RESPONSE_BYTES) throw new Error('AI provider response exceeded the size limit');
+  }
   let data;
-  try { data = await response.json(); } catch { throw new Error('AI provider returned a non-JSON response'); }
+  try { data = raw != null ? JSON.parse(raw) : await response.json(); }
+  catch { throw new Error('AI provider returned a non-JSON response'); }
   const content = data?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) throw new Error('AI provider returned an empty or malformed response');
-  return parseJsonContent(content);
+  const parsed = parseJsonContent(content);
+  const usage = data?.usage && typeof data.usage === 'object' ? {
+    promptTokens: Number(data.usage.prompt_tokens) || 0,
+    completionTokens: Number(data.usage.completion_tokens) || 0,
+    totalTokens: Number(data.usage.total_tokens) || 0,
+  } : null;
+  return { data: parsed, usage };
 }
-async function requestJson({ system, user, model, env = process.env, fetchImpl = globalThis.fetch, core = { warning() {} } }) {
+// Bounded concurrency so parallel events cannot stampede the provider.
+let inFlight = 0;
+const waiters = [];
+async function withConcurrency(limit, fn) {
+  if (inFlight >= limit) await new Promise((resolve) => waiters.push(resolve));
+  inFlight += 1;
+  try { return await fn(); }
+  finally { inFlight -= 1; const next = waiters.shift(); if (next) next(); }
+}
+async function requestJsonWithUsage(args) {
+  const started = Date.now();
+  if (!getAiSettings(args.env || process.env).enabled) return null;
+  const models = [args.model || getAiSettings(args.env || process.env).model,
+    (args.env || process.env).GRAVION_AI_FALLBACK_MODEL].filter(Boolean);
+  let lastError;
+  for (const model of [...new Set(models)]) {
+    try {
+      const result = await withConcurrency(2, () => requestJsonOnce({ ...args, model }));
+      if (!result) return null;
+      return { ...result, model, latencyMs: Date.now() - started,
+        estimatedCostUsd: estimateCost(result.usage, args.env || process.env) };
+    } catch (error) { lastError = error; if (error?.status === 429) break; }
+  }
+  throw lastError;
+}
+function estimateCost(usage, env = process.env) {
+  const per1k = Number(env.GRAVION_AI_COST_PER_1K_TOKENS_USD);
+  if (!usage || !Number.isFinite(per1k) || per1k < 0) return null;
+  return Number(((usage.totalTokens / 1000) * per1k).toFixed(6));
+}
+async function requestJson(args) {
+  const result = await requestJsonWithUsage(args);
+  return result ? result.data : null;
+}
+async function requestJsonOnce({ system, user, model, env = process.env, fetchImpl = globalThis.fetch, core = { warning() {} } }) {
   const settings = getAiSettings(env);
   if (!settings.enabled) return null;
   if (!settings.secureBaseUrl) throw new Error('AI provider URL must use HTTPS (HTTP is allowed only for localhost testing)');
@@ -68,8 +119,12 @@ async function requestJson({ system, user, model, env = process.env, fetchImpl =
           'content-type': 'application/json',
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(settings.timeoutMs),
+        signal: AbortSignal.timeout(settings.timeoutMs), redirect: 'manual',
       });
+      if (response.status >= 300 && response.status < 400) {
+        const error = new Error('AI provider attempted a redirect; blocked for SSRF safety');
+        error.status = response.status; throw error;
+      }
       if (!response.ok) {
         const error = new Error(response.status === 429
           ? 'AI provider rate limit reached (HTTP 429); deterministic fallback will be used'
@@ -83,7 +138,7 @@ async function requestJson({ system, user, model, env = process.env, fetchImpl =
             method: 'POST',
             headers: { authorization: `Bearer ${settings.apiKey}`, 'content-type': 'application/json' },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(settings.timeoutMs),
+            signal: AbortSignal.timeout(settings.timeoutMs), redirect: 'manual',
           });
           if (!fallback.ok) {
             const fallbackError = new Error(`AI provider returned HTTP ${fallback.status}`);
@@ -110,4 +165,4 @@ async function requestJson({ system, user, model, env = process.env, fetchImpl =
   throw safe;
 }
 
-module.exports = { parseJsonContent, getAiSettings, requestJson, safeProviderError, retryAfterMs };
+module.exports = { parseJsonContent, getAiSettings, requestJson, requestJsonWithUsage, estimateCost, safeProviderError, retryAfterMs, MAX_RESPONSE_BYTES };

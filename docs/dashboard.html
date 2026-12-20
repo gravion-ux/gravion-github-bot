@@ -77,6 +77,10 @@ and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing le
       <label class="row"><input type="checkbox" id="dryRun"><span>Dry run (report intended comments, post nothing)</span></label>
       <label class="row"><input type="checkbox" id="ai"><span>Include optional AI inputs in the workflow</span></label>
 </fieldset>
+<fieldset><legend>Review profile</legend>
+      <label class="row"><span>Profile (fast / balanced / deep / security)</span>
+      <select id="profile"><option value="fast">fast</option><option value="balanced" selected>balanced</option><option value="deep">deep</option><option value="security">security</option></select></label>
+</fieldset>
 <fieldset><legend>Limits</legend>
       <label class="row">
         <span>staleDays</span>
@@ -123,15 +127,18 @@ function collect() {
     if (Number.isInteger(value) && value > 0) config.limits[el.dataset.limit] = value;
   });
   config.dryRun = document.getElementById('dryRun').checked;
+  config.review.profile = document.getElementById('profile').value;
   return config;
 }
 function workflow(ai) {
-  const lines = ["name: Gravion Bot","","on:","  issues:","    types: [opened]","  issue_comment:","    types: [created]","  pull_request_target:","    types: [opened, reopened, synchronize, closed]","  workflow_run:","    workflows: [CI]","    types: [completed]","  schedule:","    - cron: '17,47 * * * *'","  workflow_dispatch:","","permissions:","  contents: read","  issues: write","  pull-requests: write","  actions: read","","concurrency:","  group: gravion-bot-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}","  cancel-in-progress: false","","jobs:","  gravion-bot:","    runs-on: ubuntu-latest","    timeout-minutes: 10","    steps:","      - uses: gravion-ux/gravionbot@v2",""];
+  const lines = ["name: Gravion Bot","","on:","  issues:","    types: [opened]","  issue_comment:","    types: [created]","  pull_request_target:","    types: [opened, reopened, synchronize, closed]","  workflow_run:","    workflows: [CI]","    types: [completed]","  schedule:","    - cron: '17,47 * * * *'","  workflow_dispatch:","  discussion:","    types: [created]","","permissions:","  contents: read","  issues: write","  pull-requests: write","  actions: read","  discussions: write","","concurrency:","  group: gravion-bot-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}","  cancel-in-progress: false","","jobs:","  gravion-bot:","    runs-on: ubuntu-latest","    timeout-minutes: 10","    steps:","      - uses: gravion-ux/gravionbot@v3",""];
   if (!ai) return lines.join('\n');
   return lines.concat([
     '        with:',
     '          ai-api-key: ' + '$' + '{{ secrets.GRAVION_AI_API_KEY }}',
     '          ai-model: ' + '$' + '{{ vars.GRAVION_AI_MODEL }}',
+    '          ai-verifier-model: ' + '$' + '{{ vars.GRAVION_AI_VERIFIER_MODEL }}',
+    '          ai-api-base-url: ' + '$' + '{{ vars.GRAVION_AI_API_BASE_URL }}',
     '',
   ]).join('\n');
 }

@@ -1,10 +1,10 @@
 'use strict';
 
-const { requestJson, getAiSettings } = require('./ai');
+const { requestJson, requestJsonWithUsage, getAiSettings } = require('./ai');
 const gravionLocal = require('./gravion-local');
-const { clampText, isSensitivePath, safeCommentText } = require('./security');
+const { clampText, isSensitivePath, isSafeRepoPath, safeCommentText, redactSecrets } = require('./security');
 const { scanFiles } = require('./scan');
-const { dedupeFindings, classifyFinding, scoreFinding, profile } = require('./verify');
+const { dedupeFindings, classifyFinding, scoreFinding, profile, isSecurityFinding } = require('./verify');
 const { validateFindingsResponse } = require('./providers');
 
 const REVIEW_MARKER = (sha) => `<!-- gravion-bot:ai-review:${sha} -->`;
@@ -50,24 +50,63 @@ function assessRisk(files, additions = 0, deletions = 0) {
   return { score, level: score >= 60 ? 'high' : score >= 30 ? 'medium' : 'low', reasons };
 }
 
+const GENERATED_PATH = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|.*\.min\.(js|css)|.*\.snap|dist\/|build\/|vendor\/|node_modules\/)/i;
+const CODE_PATH = /\.(js|mjs|cjs|ts|tsx|jsx|py|go|rb|php|java|kt|rs|c|h|cpp|cs|swift|sh|yml|yaml|toml|json)$/i;
+function filePriority(file) {
+  const name = file.filename || '';
+  let score = 0;
+  if (HIGH_RISK_PATH.test(name)) score += 50;
+  if (CODE_PATH.test(name)) score += 20;
+  if (GENERATED_PATH.test(name)) score -= 60;
+  if (/(^|\/)(tests?|__tests__|spec)(\/|\.)/i.test(name)) score -= 10;
+  const size = typeof file.patch === 'string' ? file.patch.length : 0;
+  if (size > 0 && size <= 4000) score += 5;
+  return score;
+}
+function prioritizeFiles(files) {
+  return [...(files || [])].sort((a, b) =>
+    filePriority(b) - filePriority(a) ||
+    String(a.filename || '').localeCompare(String(b.filename || '')));
+}
 function buildDiffContext(files, maxChars) {
   const available = [];
   const addedLines = new Map();
+  const addedTexts = new Map();
+  const skipped = [];
   let remaining = maxChars;
-  for (const file of files) {
-    if (isSensitivePath(file.filename) || typeof file.patch !== 'string') continue;
-    if (file.status === 'removed') continue;
-    const patch = clampText(file.patch, Math.min(remaining, 9000));
-    if (!patch) continue;
-    available.push({ path: file.filename, patch });
-    addedLines.set(file.filename, parseAddedLines(patch));
+  for (const file of prioritizeFiles(files)) {
+    const name = file.filename || '';
+    if (!isSafeRepoPath(name)) { skipped.push({ path: name, reason: 'unsafe path' }); continue; }
+    if (isSensitivePath(name)) { skipped.push({ path: name, reason: 'sensitive path excluded' }); continue; }
+    if (file.status === 'removed') { skipped.push({ path: name, reason: 'removed file' }); continue; }
+    if (typeof file.patch !== 'string' || !file.patch) { skipped.push({ path: name, reason: 'no patch available (binary or too large)' }); continue; }
+    if (remaining <= 0) { skipped.push({ path: name, reason: 'diff budget exhausted' }); continue; }
+    const truncated = file.patch.length > Math.min(remaining, 9000);
+    const patch = redactSecrets(file.patch.slice(0, Math.min(remaining, 9000)));
+    available.push({ path: name, patch, truncated });
+    addedLines.set(name, parseAddedLines(patch));
+    const texts = new Map();
+    let current = 0;
+    for (const line of patch.split('\n')) {
+      const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (hunk) { current = Number(hunk[1]); continue; }
+      if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('\\')) continue;
+      if (line.startsWith('+')) { texts.set(current, line.slice(1)); current += 1; }
+      else if (line.startsWith(' ')) current += 1;
+    }
+    addedTexts.set(name, texts);
     remaining -= patch.length;
-    if (remaining <= 0) break;
   }
-  return { available, addedLines };
+  const total = (files || []).length;
+  const coverage = { filesTotal: total, filesAnalyzed: available.length,
+    filesSkipped: skipped.length,
+    percent: total ? Math.round((available.length / total) * 100) : 100,
+    incomplete: skipped.length > 0 || available.some((f) => f.truncated) };
+  return { available, addedLines, addedTexts, skipped, coverage };
 }
 
-function normalizeFindings(rawFindings, addedLines, config) {
+function normalizeFindings(rawFindings, addedLines, config, options = {}) {
+  const threshold = options.minimumConfidence ?? config.review.minimumConfidence;
   if (!Array.isArray(rawFindings)) return [];
   const seen = new Set();
   const output = [];
@@ -80,7 +119,7 @@ function normalizeFindings(rawFindings, addedLines, config) {
     const validLines = addedLines.get(path);
     if (!validLines || !Number.isInteger(line) || !validLines.has(line)) continue;
     if (!VALID_SEVERITIES.has(severity) || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) continue;
-    if (confidence < config.review.minimumConfidence) continue;
+    if (confidence < threshold) continue;
     if (!config.review.includeLowSeverity && severity === 'low') continue;
     const key = `${path}:${line}:${String(raw.title || '').toLowerCase()}`;
     if (seen.has(key)) continue;
@@ -89,7 +128,13 @@ function normalizeFindings(rawFindings, addedLines, config) {
     const body = safeCommentText(String(raw.body || raw.description || '').trim(), 1600);
     if (!title || body.length < 20) continue;
     const category = safeCommentText(String(raw.category || 'correctness').replace(/[^a-z0-9 _-]/gi, '').trim(), 50) || 'correctness';
-    output.push({ path, line, severity, confidence, category, title, body });
+    const lineText = options.addedTexts?.get(path)?.get(line) || '';
+    const evidence = safeCommentText(String(raw.evidence || lineText).trim(), 300);
+    const impact = safeCommentText(String(raw.impact || '').trim(), 500);
+    const recommendation = safeCommentText(String(raw.recommendation || '').trim(), 500);
+    output.push({ path, line, severity, confidence, category, title, body,
+      evidence, impact, recommendation, source: raw.source || 'provider',
+      verified: raw.verified === true });
   }
   return output.slice(0, config.limits.maxInlineFindings);
 }
@@ -102,7 +147,7 @@ function reviewPrompt(diffContext, risk) {
       'Find only concrete, actionable defects introduced by this diff: correctness, security, data loss, race conditions, broken compatibility, performance regressions, or missing critical validation.',
       'Do not report style preferences, speculative concerns, pre-existing issues, or findings you cannot tie to an exact added line.',
       'Only report a finding on an added line shown in the supplied patch. Include a precise explanation and a practical fix direction.',
-      'Return a JSON object with keys: summary (string), findings (array of {path,line,severity,confidence,category,title,body}), suggested_tests (array of strings).',
+      'Return a JSON object with keys: summary (string), findings (array of {path,line,severity,confidence,category,title,body,evidence,impact,recommendation}), suggested_tests (array of strings). Evidence must quote the exact added line.',
       'Severity must be critical, high, medium, or low. Confidence must be 0..1. If no defensible issue exists, return an empty findings array.',
     ].join(' '),
     user: JSON.stringify({ risk, files: diffContext }),
@@ -122,7 +167,7 @@ function verificationPrompt(diffContext, findings) {
   };
 }
 
-function renderReviewBody(sha, analysis, risk, findings, filesSeen, filesAnalyzed) {
+function renderReviewBody(sha, analysis, risk, findings, filesSeen, filesAnalyzed, coverage = null, verification = 'verified') {
   const lines = [
     REVIEW_MARKER(sha),
     '## Gravion AI Review',
@@ -130,13 +175,16 @@ function renderReviewBody(sha, analysis, risk, findings, filesSeen, filesAnalyze
     safeCommentText(analysis.summary || 'Review completed. No high-confidence defect was found in the analyzed diff.', 1800),
     '',
     `**Change risk:** ${risk.level.toUpperCase()} (${risk.score}/100)`,
-    `**Coverage:** ${filesAnalyzed}/${filesSeen} changed files analyzed (sensitive or patchless files are intentionally excluded).`,
+    `**Coverage:** ${filesAnalyzed}/${filesSeen} changed files analyzed${coverage ? ` (${coverage.percent}%)` : ''} (sensitive or patchless files are intentionally excluded).`,
+    ...(coverage?.incomplete ? ['**Coverage is incomplete:** some files were skipped or truncated; see the run log for the skipped list. Findings cover only the analyzed diff.'] : []),
   ];
   if (risk.reasons.length) lines.push('', `Risk signals: ${risk.reasons.join('; ')}.`);
   if (findings.length) {
-    lines.push('', `**Verified findings:** ${findings.length} inline comment(s) below.`);
+    lines.push('', verification === 'verified'
+      ? `**Verified findings:** ${findings.length} inline comment(s) below.`
+      : `**Findings (not independently verified, ${verification} profile):** ${findings.length} inline comment(s) below. Treat as leads, not confirmed defects.`);
   } else {
-    lines.push('', '**Verified findings:** none above the configured confidence threshold.');
+    lines.push('', '**Findings:** none above the configured confidence threshold.');
   }
   const tests = Array.isArray(analysis.suggested_tests)
     ? analysis.suggested_tests.filter((item) => typeof item === 'string').slice(0, 5)
@@ -165,7 +213,7 @@ function renderScanBody(sha, scan, risk) {
 
 // Gravion local runs in learning/shadow mode by default: it scores the diff
 // and records aggregate metadata for training, but never posts findings.
-// The hosted provider (Qwen in the maintainer setup) does the real review.
+// The hosted provider configured by the maintainer does the real review.
 // Posting from the local model requires the explicit opt-in
 // GRAVION_LOCAL_MODE=active together with GRAVION_AI_PROVIDER=gravion-local.
 function gravionShadowMode(env = process.env) {
@@ -218,7 +266,10 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     const filesSeen = allFiles.length;
     const files = allFiles.slice(0, config.limits.maxReviewFiles);
     if (!files.length) return { status: 'no-reviewable-files' };
-    const { available, addedLines } = buildDiffContext(files, config.limits.maxDiffChars);
+    const prof = profile(config.review.profile);
+    const diffBudget = Math.min(config.limits.maxDiffChars, prof.maxDiffChars || config.limits.maxDiffChars);
+    const { available, addedLines, addedTexts, skipped, coverage } = buildDiffContext(files, diffBudget);
+    if (skipped.length) core.info(JSON.stringify({ event: 'review_coverage', profile: config.review.profile, ...coverage, skipped: skipped.slice(0, 20) }));
     if (!available.length) return { status: 'no-safe-diff' };
 
     const gravionShadow = shadowWanted ? recordGravionShadow({ core, pr, files: available }) : null;
@@ -236,29 +287,74 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       });
       return { status: 'scan-published', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score, gravionShadow };
     }
-    const prompts = reviewPrompt(available, risk);
-    const analysis = localWanted ? gravionLocal.analyzeAddedLines(available) : await requestJson({ ...prompts, env, core });
+    let analysis; let usage = null;
+    if (localWanted) {
+      analysis = gravionLocal.analyzeAddedLines(available);
+    } else {
+      const chunks = [];
+      for (let i = 0; i < available.length; i += (prof.chunkFiles || 20)) chunks.push(available.slice(i, i + (prof.chunkFiles || 20)));
+      const merged = { summary: '', findings: [], suggested_tests: [] };
+      for (const chunk of chunks) {
+        const prompts = reviewPrompt(chunk, risk);
+        const result = await requestJsonWithUsage({ ...prompts, env, core });
+        if (!result?.data) continue;
+        if (!merged.summary) merged.summary = result.data.summary || '';
+        if (Array.isArray(result.data.findings)) merged.findings.push(...result.data.findings);
+        if (Array.isArray(result.data.suggested_tests)) merged.suggested_tests.push(...result.data.suggested_tests);
+        if (result.usage) usage = { promptTokens: (usage?.promptTokens || 0) + result.usage.promptTokens,
+          completionTokens: (usage?.completionTokens || 0) + result.usage.completionTokens,
+          totalTokens: (usage?.totalTokens || 0) + result.usage.totalTokens,
+          latencyMs: (usage?.latencyMs || 0) + (result.latencyMs || 0),
+          estimatedCostUsd: result.estimatedCostUsd };
+      }
+      analysis = merged.findings.length || merged.summary ? merged : null;
+      if (usage) core.info(JSON.stringify({ event: 'provider_usage', profile: config.review.profile, ...usage }));
+    }
     if (!analysis || typeof analysis !== 'object') return { status: 'empty-ai-response' };
     const schema = validateFindingsResponse(analysis);
     if (!schema.ok) return { status: 'malformed-ai-response' };
     // Useful-only gate: dedupe, drop speculative, rank by verified score.
-    let findings = dedupeFindings(normalizeFindings(analysis.findings, addedLines, config))
+    let findings = dedupeFindings(normalizeFindings(analysis.findings, addedLines, config,
+        { minimumConfidence: prof.minimumConfidence, addedTexts }))
       .filter((f) => classifyFinding(f) !== 'speculative')
+      .filter((f) => !prof.securityOnly || isSecurityFinding(f))
       .sort((a, b) => scoreFinding(b) - scoreFinding(a))
-      .slice(0, profile(config.review.profile).maxFindings);
+      .slice(0, prof.maxFindings);
 
-    if (findings.length && config.review.verifyFindings) {
-      const verifierPrompt = verificationPrompt(available, findings);
-      const verification = localWanted ? { approvedIndices: findings.map((_, i) => i) } : await requestJson({ ...verifierPrompt, model: env.GRAVION_AI_VERIFIER_MODEL || undefined, env, core });
-      if (!verification || !Array.isArray(verification.approvedIndices)) {
-        return { status: 'verification-unavailable' };
+    const verificationWanted = config.review.verifyFindings && prof.verifier;
+    let verificationState = verificationWanted ? 'verified' : 'unverified';
+    if (findings.length && verificationWanted) {
+      if (localWanted) {
+        // Genuine independent corroboration for the local model: only a
+        // deterministic scan rule firing on the same path+line verifies a
+        // local prediction. Uncorroborated predictions are dropped, never
+        // auto-approved.
+        const scanKeys = new Set(scan.findings.map((f) => `${f.path}:${f.line}`));
+        findings = findings.filter((f) => scanKeys.has(`${f.path}:${f.line}`))
+          .map((f) => ({ ...f, verified: true, source: 'gravion-local-corroborated' }));
+      } else {
+        const verifyOnce = async (list) => {
+          const verifierPrompt = verificationPrompt(available, list);
+          const verification = await requestJson({ ...verifierPrompt, model: env.GRAVION_AI_VERIFIER_MODEL || undefined, env, core });
+          if (!verification || !Array.isArray(verification.approvedIndices)) return null;
+          const approved = new Set(verification.approvedIndices.filter(Number.isInteger));
+          return list.filter((_, index) => approved.has(index));
+        };
+        let kept = await verifyOnce(findings);
+        if (!kept) return { status: 'verification-unavailable', coverage };
+        if (prof.adjudication && kept.length) {
+          // Deep/security: a second independent pass must also approve.
+          const second = await verifyOnce(kept);
+          if (!second) return { status: 'verification-unavailable', coverage };
+          kept = second;
+        }
+        findings = kept.map((f) => ({ ...f, verified: true }));
       }
-      const approved = new Set(verification.approvedIndices.filter(Number.isInteger));
-      findings = findings.filter((_, index) => approved.has(index));
     }
+    if (!verificationWanted) verificationState = config.review.profile;
 
     const marker = REVIEW_MARKER(pr.head.sha);
-    let body = renderReviewBody(pr.head.sha, analysis, risk, findings, filesSeen, available.length);
+    let body = renderReviewBody(pr.head.sha, analysis, risk, findings, filesSeen, available.length, coverage, verificationState);
     if (scanWanted && scan.totalFindings) {
       body += '\n\n**Deterministic security scan:** ' + scan.score + '/100 — ' +
         scan.findings.map((f) => `${f.severity} ${f.path}:${f.line} ${f.title}`).join('; ') + '.';
@@ -268,14 +364,14 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       path: finding.path,
       line: finding.line,
       side: 'RIGHT',
-      body: `**${finding.severity.toUpperCase()} · ${finding.category} · confidence ${Math.round(finding.confidence * 100)}%**\n\n**${finding.title}**\n\n${finding.body}\n\n_Gravion AI Review — please verify._`,
+      body: `**${finding.severity.toUpperCase()} · ${finding.category} · confidence ${Math.round(finding.confidence * 100)}%${finding.verified ? ' · verified' : ' · unverified lead'}**\n\n**${finding.title}**\n\n${finding.body}${finding.evidence ? `\n\nEvidence: \`${safeCommentText(finding.evidence, 200)}\`` : ''}${finding.impact ? `\n\nImpact: ${finding.impact}` : ''}${finding.recommendation ? `\n\nRecommendation: ${finding.recommendation}` : ''}\n\n_Gravion AI Review — please verify._`,
     }));
 
     await github.rest.pulls.createReview({
       owner, repo, pull_number: pr.number, commit_id: pr.head.sha, event: 'COMMENT', body, comments,
     });
     core.info(JSON.stringify({ event: 'ai_review_published', pr: pr.number, risk: risk.level, findings: findings.length, files: available.length }));
-    return { status: 'published', findings: findings.length, risk: risk.level, gravionShadow };
+    return { status: 'published', findings: findings.length, risk: risk.level, coverage, usage, gravionShadow };
   } catch (error) {
     core.warning?.(`AI PR review skipped safely: ${String(error.message || error).slice(0, 220)}`);
     return { status: 'failed-safely' };
@@ -284,6 +380,6 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
 
 module.exports = {
   REVIEW_MARKER, SCAN_MARKER, renderScanBody, parseAddedLines, assessRisk, buildDiffContext,
-  normalizeFindings, reviewPrompt, verificationPrompt, renderReviewBody,
+  normalizeFindings, reviewPrompt, verificationPrompt, renderReviewBody, prioritizeFiles, filePriority,
   reviewPullRequest, gravionShadowMode, recordGravionShadow,
 };

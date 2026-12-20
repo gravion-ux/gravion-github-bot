@@ -43,6 +43,9 @@ function buildConfig(options = {}) {
   if (typeof options.review?.includeLowSeverity === 'boolean') {
     input.review.includeLowSeverity = options.review.includeLowSeverity;
   }
+  if (['fast','balanced','deep','security'].includes(options.review?.profile)) {
+    input.review.profile = options.review.profile;
+  }
   if (typeof options.dryRun === 'boolean') input.dryRun = options.dryRun;
   return mergeConfig(input);
 }
@@ -52,8 +55,8 @@ function configJson(options = {}) {
 }
 
 function safeRef(ref) {
-  const value = String(ref || 'v2').trim();
-  return SAFE_REF.test(value) && !value.includes('..') ? value : 'v2';
+  const value = String(ref || 'v3').trim();
+  return SAFE_REF.test(value) && !value.includes('..') ? value : 'v3';
 }
 
 function safeSchedule(schedule) {
@@ -66,6 +69,8 @@ function generateWorkflow(options = {}) {
   const ref = safeRef(options.ref);
   const schedule = safeSchedule(options.schedule);
   const ai = options.ai === true;
+  const config = buildConfig(options);
+  const discussions = config.features.discussions;
   const lines = [
     'name: Gravion Bot',
     '',
@@ -82,12 +87,14 @@ function generateWorkflow(options = {}) {
     '  schedule:',
     `    - cron: '${schedule}'`,
     '  workflow_dispatch:',
+    ...(discussions ? ['  discussion:', '    types: [created]'] : []),
     '',
     'permissions:',
     '  contents: read',
     '  issues: write',
     '  pull-requests: write',
     '  actions: read',
+    ...(discussions ? ['  discussions: write'] : []),
     '',
     'concurrency:',
     '  group: gravion-bot-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}',
@@ -105,6 +112,8 @@ function generateWorkflow(options = {}) {
       '        with:',
       '          ai-api-key: ${{ secrets.GRAVION_AI_API_KEY }}',
       '          ai-model: ${{ vars.GRAVION_AI_MODEL }}',
+      '          ai-verifier-model: ${{ vars.GRAVION_AI_VERIFIER_MODEL }}',
+      '          ai-api-base-url: ${{ vars.GRAVION_AI_API_BASE_URL }}',
     );
   }
   return `${lines.join('\n')}\n`;
@@ -168,6 +177,10 @@ ${featureRows}
       <label class="row"><input type="checkbox" id="dryRun"${config.dryRun ? ' checked' : ''}><span>Dry run (report intended comments, post nothing)</span></label>
       <label class="row"><input type="checkbox" id="ai"><span>Include optional AI inputs in the workflow</span></label>
 </fieldset>
+<fieldset><legend>Review profile</legend>
+      <label class="row"><span>Profile (fast / balanced / deep / security)</span>
+      <select id="profile">${['fast','balanced','deep','security'].map((n) => `<option value="${n}"${config.review.profile === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+</fieldset>
 <fieldset><legend>Limits</legend>
 ${limitRows}
 </fieldset>
@@ -187,6 +200,7 @@ function collect() {
     if (Number.isInteger(value) && value > 0) config.limits[el.dataset.limit] = value;
   });
   config.dryRun = document.getElementById('dryRun').checked;
+  config.review.profile = document.getElementById('profile').value;
   return config;
 }
 function workflow(ai) {
@@ -196,6 +210,8 @@ function workflow(ai) {
     '        with:',
     '          ai-api-key: ' + '$' + '{{ secrets.GRAVION_AI_API_KEY }}',
     '          ai-model: ' + '$' + '{{ vars.GRAVION_AI_MODEL }}',
+    '          ai-verifier-model: ' + '$' + '{{ vars.GRAVION_AI_VERIFIER_MODEL }}',
+    '          ai-api-base-url: ' + '$' + '{{ vars.GRAVION_AI_API_BASE_URL }}',
     '',
   ]).join('\\n');
 }
@@ -213,7 +229,23 @@ render();
 `;
 }
 
-module.exports = {
+function validateWorkflowYaml(text) {
+  const errors = [];
+  const value = String(text || '');
+  if (!value.endsWith('\n')) errors.push('missing trailing newline');
+  if (/\t/.test(value)) errors.push('tabs are not valid YAML indentation');
+  if (!/^name: /m.test(value)) errors.push('missing name');
+  if (!/^on:/m.test(value)) errors.push('missing on trigger');
+  if (!/^permissions:/m.test(value)) errors.push('missing permissions block');
+  if (/permissions:\s*\n\s*write-all/.test(value)) errors.push('write-all permission is not least-privilege');
+  if (/uses:\s*\S+@(main|master)\b/.test(value)) errors.push('action ref must be pinned, not a moving branch');
+  if (/discussion:/.test(value) && !/discussions: write/.test(value)) errors.push('discussion trigger without discussions: write permission');
+  for (const line of value.split('\n')) {
+    if (/^ +\S/.test(line) && (line.match(/^ +/)[0].length % 2 !== 0)) errors.push(`odd indentation: ${line.trim().slice(0, 60)}`);
+  }
+  return { ok: errors.length === 0, errors };
+}
+module.exports = { validateWorkflowYaml,
   FEATURE_LABELS, DEFAULT_SCHEDULE,
   buildConfig, configJson, safeRef, safeSchedule, generateWorkflow, escapeHtml, renderDashboardHtml, healthOverview,
 };

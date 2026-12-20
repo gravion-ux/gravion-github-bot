@@ -5,7 +5,7 @@ function dependencySummary(pr = {}) {
   if (!m) return null;
   const major = (v) => Number(String(v).replace(/^v/, '').split('.')[0]) || 0;
   return { package: m[1], from: m[2], to: m[3], majorBump: major(m[3]) > major(m[2]),
-    body: `Dependency update: \`${safeCommentText(m[1], 80)}\` ${m[2]} → ${m[3]}${major(m[3]) > major(m[2]) ? ' (major version — check breaking changes)' : ''}.` };
+    body: `Dependency update: \`${safeCommentText(m[1], 80)}\` ${safeCommentText(m[2], 40)} → ${safeCommentText(m[3], 40)}${major(m[3]) > major(m[2]) ? ' (major version — check breaking changes)' : ''}.` };
 }
 function mergeConflictNotice(pr = {}) {
   if (pr.mergeable !== false && pr.mergeable_state !== 'dirty') return null;
@@ -30,7 +30,8 @@ function duplicateCandidates(issue, existing = [], threshold = 0.55) {
     return { number: e.number, similarity: Number(sim.toFixed(3)) }; })
     .filter((r) => r.similarity >= threshold).sort((x, y) => y.similarity - x.similarity);
 }
-function discussionWelcome(user) { return `Welcome @${safeCommentText(user, 40)} — thanks for starting a discussion. Please include reproduction details and what you already tried so maintainers can help faster.`; }
+const DISCUSSION_MARKER = '<!-- gravion-bot:discussion-welcome -->';
+function discussionWelcome(user) { return `${DISCUSSION_MARKER}\nWelcome @${safeCommentText(user, 40)} — thanks for starting a discussion. Please include reproduction details and what you already tried so maintainers can help faster.`; }
 function staleDecision(item, now = new Date(), staleDays = 21) {
   const ageDays = (now - new Date(item.updated_at)) / 86400000;
   if (item.labels?.some((l) => /pinned|security|blocked/i.test(l.name || l))) return 'exempt';
@@ -55,4 +56,4 @@ function reviewCoverage(prs = []) {
   return { total, reviewed, percent: total ? Math.round((reviewed / total) * 100) : 100 };
 }
 module.exports = { dependencySummary, mergeConflictNotice, repoHealth,
-  duplicateCandidates, discussionWelcome, staleDecision, classifyCiFailure, reviewCoverage };
+  duplicateCandidates, discussionWelcome, DISCUSSION_MARKER, staleDecision, classifyCiFailure, reviewCoverage };

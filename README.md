@@ -106,11 +106,11 @@ Set any feature to `false` to disable it. Raise `minimumConfidence` to make inli
 
 ## Validation status
 
-The current release-candidate bundle passes **152 automated tests**, JavaScript syntax checks, YAML/JSON parsing, and ZIP integrity checks in the local validation environment. This is not a substitute for a live GitHub Actions run or a real AI-provider smoke test. Before production rollout, publish a reviewed release, pin consumers to its full commit SHA, and validate permissions/events in a low-risk repository. See [`AUDIT.md`](AUDIT.md) for the current verification boundary.
+The v3.1 upgrade branch passes the automated test suite (`npm run check`; see the changelog for the exact count at release time), JavaScript syntax checks, and workflow YAML validation in the local validation environment. CI runs Node 20, 22 and 24. This is not a substitute for a live GitHub Actions run or a real AI-provider smoke test. Before production rollout, publish a reviewed release, pin consumers to its full commit SHA, and validate permissions/events in a low-risk repository. See [`AUDIT.md`](AUDIT.md) for the current verification boundary.
 
 ## Local development
 
-Requirements: Node.js 20 or later (CI uses Node 24). There are no runtime npm dependencies.
+Requirements: Node.js 20 or later (CI matrix: Node 20, 22 and 24). There are no runtime npm dependencies.
 
 ```bash
 npm test
@@ -167,11 +167,11 @@ on every AI review it scores the diff locally and records only aggregate
 metadata in the workflow log (`gravion_shadow_score`: finding count,
 categories, average confidence, weights metadata — no code, no diff). Its
 findings are **never posted**. The hosted provider configured by the
-maintainer (Qwen in the maintainer setup) does the real review work, and the
+maintainer does the real review work, and the
 shadow scores feed the training lane so the local model keeps learning.
 
 It is trained on verified bot findings plus teacher-labelled patterns
-(427 rows, 95.3% held-out accuracy, 5/5 planted benchmark); weights are
+(341 training rows in the bundled weights, 95.35% held-out accuracy recorded in the weights metadata, 5/5 planted benchmark); weights are
 ~5 KB and inference is local, no API key or network. Posting findings from
 the local model is an explicit opt-in only:
 `GRAVION_AI_PROVIDER=gravion-local` together with `GRAVION_LOCAL_MODE=active`

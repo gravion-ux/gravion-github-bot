@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## v3.1.0 — unreleased (upgrade branch, not yet released)
+
+- Review profiles now change runtime behaviour: confidence threshold, diff
+  budget, chunk size, verifier and adjudication passes, security-only filter.
+- Verification is genuine: local predictions are never auto-approved; only
+  deterministic scan corroboration on the same line verifies them. Deep and
+  security profiles run a second independent verification pass.
+- Large PRs: risk-based file prioritisation, chunked provider calls, explicit
+  skipped-file list and incomplete-coverage reporting.
+- Findings carry evidence, impact and recommendation; duplicate detection
+  merges reworded same-line and near-line duplicates.
+- Provider: fallback model, token/latency/cost tracking, response size cap,
+  redirect blocking, bounded concurrency.
+- Dashboard: review profile is preserved and selectable; generated workflow
+  includes the discussion trigger and `discussions: write` permission only
+  when the feature is on; default ref updated to v3; workflow YAML validator.
+- Discussions welcome is idempotent (marker check before posting).
+- Security: markdown link/image injection neutralised in bot comments,
+  dependency summary versions sanitised, private-host false positive fixed,
+  repository path validation for diff files.
+- Benchmark: `npm run benchmark` (deterministic scan + local classifier).
 
 - Gravion local provider added in learning/shadow mode by default: scores diffs and records aggregate `gravion_shadow_score` metadata for training, never posts findings; hosted provider does the real review. Local posting requires explicit `GRAVION_LOCAL_MODE=active` opt-in.
 - Useful-only audit: dead modules wired into runtime or removed.
@@ -63,6 +83,26 @@
 
 - Contributor welcomes, keyword label suggestions, first-contribution greetings, merge thank-you comments, stale reminders, PR size labels, duplicate issue hints, and CI summaries.
 
-## Unreleased
+## v3.1.0 — unreleased (upgrade branch, not yet released)
+
+- Review profiles now change runtime behaviour: confidence threshold, diff
+  budget, chunk size, verifier and adjudication passes, security-only filter.
+- Verification is genuine: local predictions are never auto-approved; only
+  deterministic scan corroboration on the same line verifies them. Deep and
+  security profiles run a second independent verification pass.
+- Large PRs: risk-based file prioritisation, chunked provider calls, explicit
+  skipped-file list and incomplete-coverage reporting.
+- Findings carry evidence, impact and recommendation; duplicate detection
+  merges reworded same-line and near-line duplicates.
+- Provider: fallback model, token/latency/cost tracking, response size cap,
+  redirect blocking, bounded concurrency.
+- Dashboard: review profile is preserved and selectable; generated workflow
+  includes the discussion trigger and `discussions: write` permission only
+  when the feature is on; default ref updated to v3; workflow YAML validator.
+- Discussions welcome is idempotent (marker check before posting).
+- Security: markdown link/image injection neutralised in bot comments,
+  dependency summary versions sanitised, private-host false positive fixed,
+  repository path validation for diff files.
+- Benchmark: `npm run benchmark` (deterministic scan + local classifier).
 
 - Useful-only audit (see PR): dead code removed, useful modules wired into runtime.
