@@ -78,15 +78,21 @@ function buildDiffContext(files, maxChars) {
   const addedTexts = new Map();
   const skipped = [];
   let remaining = maxChars;
-  for (const file of prioritizeFiles(files)) {
+  const ordered = prioritizeFiles(files);
+  let filesLeft = ordered.length;
+  for (const file of ordered) {
+    filesLeft -= 1;
     const name = file.filename || '';
     if (!isSafeRepoPath(name)) { skipped.push({ path: name, reason: 'unsafe path' }); continue; }
     if (isSensitivePath(name)) { skipped.push({ path: name, reason: 'sensitive path excluded' }); continue; }
     if (file.status === 'removed') { skipped.push({ path: name, reason: 'removed file' }); continue; }
     if (typeof file.patch !== 'string' || !file.patch) { skipped.push({ path: name, reason: 'no patch available (binary or too large)' }); continue; }
     if (remaining <= 0) { skipped.push({ path: name, reason: 'diff budget exhausted' }); continue; }
-    const truncated = file.patch.length > Math.min(remaining, 9000);
-    const patch = redactSecrets(file.patch.slice(0, Math.min(remaining, 9000)));
+    // Adaptive share: a huge PR spreads the budget across many files
+    // (risk-prioritized first) instead of the first files eating it all.
+    const share = Math.max(600, Math.min(9000, Math.floor(remaining / Math.max(1, filesLeft + 1))));
+    const truncated = file.patch.length > Math.min(remaining, share);
+    const patch = redactSecrets(file.patch.slice(0, Math.min(remaining, share)));
     available.push({ path: name, patch, truncated });
     addedLines.set(name, parseAddedLines(patch));
     const texts = new Map();
@@ -109,12 +115,65 @@ function buildDiffContext(files, maxChars) {
   return { available, addedLines, addedTexts, skipped, coverage };
 }
 
+const SEVERITY_RANK = { critical: 4, high: 3, medium: 2, low: 1 };
+function sortFindings(findings) {
+  return [...(findings || [])].sort((a, b) =>
+    (SEVERITY_RANK[b.severity] || 0) - (SEVERITY_RANK[a.severity] || 0) ||
+    scoreFinding(b) - scoreFinding(a) ||
+    String(a.path).localeCompare(String(b.path)) || a.line - b.line);
+}
+function severityCounts(findings) {
+  const counts = {};
+  for (const f of findings || []) counts[f.severity] = (counts[f.severity] || 0) + 1;
+  return counts;
+}
+function overflowSummary(label, shown, total, overflowBySeverity) {
+  const overflow = Math.max(0, total - shown);
+  if (!overflow) return null;
+  const parts = ['critical', 'high', 'medium', 'low']
+    .filter((sev) => overflowBySeverity?.[sev])
+    .map((sev) => `${overflowBySeverity[sev]} ${sev}`).join(', ');
+  return `**${label} cap reached:** showing ${shown} of ${total} finding(s) (critical/high first); ` +
+    `${overflow} more not shown inline${parts ? ` (${parts})` : ''}. ` +
+    'Raise `limits.maxInlineFindings` / `limits.maxScanFindings` in `.gravion.json` to see more.';
+}
+function skippedDetails(skipped, maxListed = 100) {
+  if (!skipped?.length) return [];
+  const listed = skipped.slice(0, maxListed);
+  const lines = ['', '<details>', `<summary>Skipped files (${skipped.length}) — not analyzed</summary>`, ''];
+  for (const item of listed) {
+    lines.push(`- \`${safeCommentText(String(item.path || ''), 200).replace(/`/g, "'")}\` — ${safeCommentText(String(item.reason || 'skipped'), 120)}`);
+  }
+  if (skipped.length > listed.length) lines.push(`- …and ${skipped.length - listed.length} more skipped file(s).`);
+  lines.push('', '</details>');
+  return lines;
+}
+// Chunk by characters AND file count, risk-priority order preserved, so a
+// large PR covers more files per provider call without one giant prompt.
+function chunkDiffContext(available, { chunkFiles = 25, chunkChars = 24000, maxChunks = 8 } = {}) {
+  const chunks = [];
+  let current = [];
+  let chars = 0;
+  for (const file of available || []) {
+    const size = file.patch?.length || 0;
+    if (current.length && (current.length >= chunkFiles || chars + size > chunkChars)) {
+      chunks.push(current); current = []; chars = 0;
+    }
+    current.push(file); chars += size;
+  }
+  if (current.length) chunks.push(current);
+  const kept = chunks.slice(0, Math.max(1, maxChunks));
+  const droppedFiles = chunks.slice(Math.max(1, maxChunks)).flat()
+    .map((f) => ({ path: f.path, reason: 'AI chunk budget exhausted (raise limits.maxAiChunks)' }));
+  return { chunks: kept, droppedFiles, totalChunks: chunks.length };
+}
+
 function normalizeFindings(rawFindings, addedLines, config, options = {}) {
   const threshold = options.minimumConfidence ?? config.review.minimumConfidence;
   if (!Array.isArray(rawFindings)) return [];
   const seen = new Set();
   const output = [];
-  for (const raw of rawFindings.slice(0, 30)) {
+  for (const raw of rawFindings.slice(0, 500)) {
     if (!raw || typeof raw !== 'object') continue;
     const path = String(raw.path || '');
     const line = Number(raw.line);
@@ -140,7 +199,7 @@ function normalizeFindings(rawFindings, addedLines, config, options = {}) {
       evidence, impact, recommendation, source: raw.source || 'provider',
       verified: raw.verified === true });
   }
-  return output.slice(0, config.limits.maxInlineFindings);
+  return sortFindings(output).slice(0, Math.max(config.limits.maxInlineFindings, 0) || output.length);
 }
 
 function reviewPrompt(diffContext, risk, repoContext = []) {
@@ -172,7 +231,7 @@ function verificationPrompt(diffContext, findings, repoContext = []) {
   };
 }
 
-function renderReviewBody(sha, analysis, risk, findings, filesSeen, filesAnalyzed, coverage = null, verification = 'verified') {
+function renderReviewBody(sha, analysis, risk, findings, filesSeen, filesAnalyzed, coverage = null, verification = 'verified', details = {}) {
   const lines = [
     REVIEW_MARKER(sha),
     '## Gravion AI Review',
@@ -181,7 +240,7 @@ function renderReviewBody(sha, analysis, risk, findings, filesSeen, filesAnalyze
     '',
     `**Change risk:** ${risk.level.toUpperCase()} (${risk.score}/100)`,
     `**Coverage:** ${filesAnalyzed}/${filesSeen} changed files analyzed${coverage ? ` (${coverage.percent}%)` : ''} (sensitive or patchless files are intentionally excluded).`,
-    ...(coverage?.incomplete ? ['**Coverage is incomplete:** some files were skipped or truncated; see the run log for the skipped list. Findings cover only the analyzed diff.'] : []),
+    ...(coverage?.incomplete ? ['**Coverage is incomplete:** some files were skipped or truncated (listed below). Findings cover only the analyzed diff.'] : []),
   ];
   if (risk.reasons.length) lines.push('', `Risk signals: ${risk.reasons.join('; ')}.`);
   if (findings.length) {
@@ -197,12 +256,14 @@ function renderReviewBody(sha, analysis, risk, findings, filesSeen, filesAnalyze
   if (tests.length) {
     lines.push('', '**Suggested validation:**', ...tests.map((item) => `- ${safeCommentText(item, 200)}`));
   }
+  if (details.overflow) lines.push('', details.overflow);
+  lines.push(...skippedDetails(details.skipped));
   lines.push('', '_AI-assisted feedback only. It does not approve, block, merge, or modify the pull request. Please verify findings and CI results._');
   return lines.join('\n');
 }
 
 
-function renderScanBody(sha, scan, risk) {
+function renderScanBody(sha, scan, risk, skipped = []) {
   const lines = [SCAN_MARKER(sha), '## Gravion Security Scan', '',
     `**Deterministic risk score:** ${scan.score}/100 from ${scan.totalFindings} pattern finding(s); change risk ${risk.level.toUpperCase()} (${risk.score}/100).`];
   if (scan.findings.length) {
@@ -211,6 +272,9 @@ function renderScanBody(sha, scan, risk) {
   } else {
     lines.push('', 'No risky code patterns were found on the added lines scanned.');
   }
+  const scanOverflow = overflowSummary('Security scan', scan.findings.length, scan.totalFindings, scan.overflowBySeverity);
+  if (scanOverflow) lines.push('', scanOverflow);
+  lines.push(...skippedDetails(skipped));
   lines.push('', '_Pattern scan only (no AI service used). It does not approve, block, merge, or modify the pull request._');
   return lines.join('\n');
 }
@@ -269,23 +333,37 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       : (await github.rest.pulls.listFiles({ owner, repo, pull_number: pr.number, per_page: 100 })).data || [];
     const allFiles = Array.isArray(fileResult) ? fileResult : (fileResult?.data || []);
     const filesSeen = allFiles.length;
-    const files = allFiles.slice(0, config.limits.maxReviewFiles);
+    // Risk-prioritize BEFORE the file cap, so a 1000-file PR reviews its
+    // auth/payment/code files first, not whatever order the API returned.
+    const files = prioritizeFiles(allFiles).slice(0, config.limits.maxReviewFiles);
+    const capSkipped = prioritizeFiles(allFiles).slice(config.limits.maxReviewFiles)
+      .map((f) => ({ path: f.filename || '', reason: 'review file cap (raise limits.maxReviewFiles)' }));
     if (!files.length) return { status: 'no-reviewable-files' };
     const prof = profile(config.review.profile);
-    const diffBudget = Math.min(config.limits.maxDiffChars, prof.maxDiffChars || config.limits.maxDiffChars);
-    const { available, addedLines, addedTexts, skipped, coverage } = buildDiffContext(files, diffBudget);
+    const diffBudget = Math.max(prof.maxDiffChars || 0,
+      Math.min(config.limits.maxDiffChars, (prof.maxDiffChars || config.limits.maxDiffChars) * 4));
+    const ctx = buildDiffContext(files, diffBudget);
+    const { available, addedLines, addedTexts } = ctx;
+    const skipped = [...ctx.skipped, ...capSkipped];
+    const coverage = { ...ctx.coverage, filesTotal: filesSeen,
+      filesSkipped: skipped.length,
+      percent: filesSeen ? Math.round((available.length / filesSeen) * 100) : 100,
+      incomplete: ctx.coverage.incomplete || capSkipped.length > 0 };
     if (skipped.length) core.info(JSON.stringify({ event: 'review_coverage', profile: config.review.profile, ...coverage, skipped: skipped.slice(0, 20) }));
     if (!available.length) return { status: 'no-safe-diff' };
 
     const gravionShadow = shadowWanted ? recordGravionShadow({ core, pr, files: available }) : null;
     const risk = assessRisk(allFiles, pr.additions || 0, pr.deletions || 0);
-    const scan = scanWanted ? scanFiles(allFiles, { maxFindings: config.limits.maxInlineFindings }) : { findings: [], totalFindings: 0, score: 0 };
+    const scanCap = config.limits.maxScanFindings || 50;
+    const scan = scanWanted ? scanFiles(allFiles, { maxFindings: scanCap }) : { findings: [], totalFindings: 0, score: 0, overflowCount: 0, overflowBySeverity: {} };
     if (config.features.customRules !== false && config.review.customRules?.length) {
       const { rules, warnings } = compileCustomRules(config.review.customRules);
       for (const w of warnings) core.warning?.(w);
-      const custom = applyCustomRules(allFiles, rules, { maxFindings: config.limits.maxInlineFindings });
-      scan.findings = [...scan.findings, ...custom.findings]
-        .sort((a, b) => b.weight - a.weight).slice(0, config.limits.maxInlineFindings);
+      const custom = applyCustomRules(allFiles, rules, { maxFindings: scanCap });
+      const mergedScan = sortFindings([...scan.findings, ...custom.findings]);
+      scan.findings = mergedScan.slice(0, scanCap);
+      scan.overflowBySeverity = severityCounts(mergedScan.slice(scanCap));
+      scan.overflowCount = Math.max(0, mergedScan.length - scanCap);
       scan.totalFindings += custom.totalFindings;
       scan.score = Math.min(100, scan.score + custom.findings.reduce((n, f) => n + f.weight, 0));
     }
@@ -293,7 +371,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       if (config.dryRun) return { status: 'dry-run', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score, gravionShadow };
       await github.rest.pulls.createReview({
         owner, repo, pull_number: pr.number, commit_id: pr.head.sha, event: 'COMMENT',
-        body: renderScanBody(pr.head.sha, scan, risk),
+        body: renderScanBody(pr.head.sha, scan, risk, skipped),
         comments: scan.findings.filter((f) => addedLines.get(f.path)?.has(f.line)).map((f) => ({
           path: f.path, line: f.line, side: 'RIGHT',
           body: `**${f.severity.toUpperCase()} · security scan**\n\n**${f.title}**\n\n${f.advice}${config.features.suggestedFixes !== false ? suggestionBlock(addedTexts.get(f.path)?.get(f.line) || '', f.rule) : ''}`,
@@ -334,11 +412,14 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     if (localWanted) {
       analysis = gravionLocal.analyzeAddedLines(available);
     } else {
-      const chunks = [];
-      for (let i = 0; i < available.length; i += (prof.chunkFiles || 20)) chunks.push(available.slice(i, i + (prof.chunkFiles || 20)));
+      const { chunks, droppedFiles } = chunkDiffContext(available, {
+        chunkFiles: prof.chunkFiles || 25, chunkChars: prof.chunkChars || 24000,
+        maxChunks: config.limits.maxAiChunks || 8 });
+      if (droppedFiles.length) skipped.push(...droppedFiles);
       const merged = { summary: '', findings: [], suggested_tests: [] };
       for (const chunk of chunks) {
-        const prompts = reviewPrompt(chunk, risk, repoContext);
+        const chunkPaths = new Set(chunk.map((f) => f.path));
+        const prompts = reviewPrompt(chunk, risk, repoContext.filter((c) => chunkPaths.has(c.path)));
         const result = await requestJsonWithUsage({ ...prompts, env, core });
         if (!result?.data) continue;
         if (!merged.summary) merged.summary = result.data.summary || '';
@@ -357,12 +438,14 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     const schema = validateFindingsResponse(analysis);
     if (!schema.ok) return { status: 'malformed-ai-response' };
     // Useful-only gate: dedupe, drop speculative, rank by verified score.
-    let findings = dedupeFindings(normalizeFindings(analysis.findings, addedLines, config,
+    const ranked = sortFindings(dedupeFindings(normalizeFindings(analysis.findings, addedLines, config,
         { minimumConfidence: prof.minimumConfidence, addedTexts }))
       .filter((f) => classifyFinding(f) !== 'speculative')
-      .filter((f) => !prof.securityOnly || isSecurityFinding(f))
-      .sort((a, b) => scoreFinding(b) - scoreFinding(a))
-      .slice(0, prof.maxFindings);
+      .filter((f) => !prof.securityOnly || isSecurityFinding(f)));
+    const inlineCap = Math.max(prof.maxFindings, config.limits.maxInlineFindings || 0);
+    let findings = ranked.slice(0, inlineCap);
+    const aiOverflow = overflowSummary('AI review', findings.length, ranked.length,
+      severityCounts(ranked.slice(inlineCap)));
 
     const verificationWanted = config.review.verifyFindings && prof.verifier;
     let verificationState = verificationWanted ? 'verified' : 'unverified';
@@ -397,7 +480,7 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     if (!verificationWanted) verificationState = config.review.profile;
 
     const marker = REVIEW_MARKER(pr.head.sha);
-    let body = renderReviewBody(pr.head.sha, analysis, risk, findings, filesSeen, available.length, coverage, verificationState);
+    let body = renderReviewBody(pr.head.sha, analysis, risk, findings, filesSeen, available.length, coverage, verificationState, { skipped, overflow: aiOverflow });
     if (scanWanted && scan.totalFindings) {
       body += '\n\n**Deterministic security scan:** ' + scan.score + '/100 — ' +
         scan.findings.map((f) => `${f.severity} ${f.path}:${f.line} ${f.title}`).join('; ') + '.';
@@ -426,4 +509,5 @@ module.exports = {
   REVIEW_MARKER, SCAN_MARKER, renderScanBody, parseAddedLines, assessRisk, buildDiffContext,
   normalizeFindings, reviewPrompt, verificationPrompt, renderReviewBody, prioritizeFiles, filePriority,
   reviewPullRequest, gravionShadowMode, recordGravionShadow,
+  sortFindings, severityCounts, overflowSummary, skippedDetails, chunkDiffContext, SEVERITY_RANK,
 };

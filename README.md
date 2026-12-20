@@ -1,4 +1,4 @@
-# Gravion Bot v3.4
+# Gravion Bot v3.5
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
@@ -7,7 +7,14 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-20%20%7C%2022%20%7C%2024-brightgreen.svg)](package.json)
 
-## What is new in v3.4
+## What is new in v3.5
+
+- **Large-PR production limits fixed:** files are risk-prioritized *before* the review file cap (default 300, configurable to 1000), the diff budget is spread adaptively across files, and AI review chunks by characters + file count (`limits.maxAiChunks`, default 12) with per-chunk repo context.
+- **Findings cap is severity-first and honest:** critical/high findings are shown first; anything past the cap is reported as an overflow count by severity in the comment — never silently hidden. Raise `limits.maxInlineFindings` (AI, to 100) or `limits.maxScanFindings` (scan/CLI, default 50, to 200); CLI also takes `--max-findings <n>`.
+- **Skipped files are listed in the PR comment** in a collapsible section with reasons (budget, cap, binary, sensitive), not only in the run log.
+- **Rate-limit retries honour `Retry-After`** (capped), on top of idempotent-only retry and duplicate-review markers.
+
+## What was new in v3.4
 
 - **Full repo index on PR reviews:** hosted reviews now build the bounded symbol/import index from the GitHub API (tree + contents, hard budgets, sensitive paths never fetched) and report blast radius plus true callers — not just code-search hits. Toggle `features.repoIndex`; any failure degrades to context-only review.
 - **Scan 18 → 26 rule classes** (VM execution, shell:true spawns, Python shell/SQL f-strings, deprecated ciphers, insecure cookie flags, user-path file writes, ReDoS shapes) with false-positive guards for mitigated lines and explicit inline suppression: `// gravion-ignore:<rule-id>`.
@@ -39,7 +46,7 @@ printf 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,2 @@\n const 
 ```
 
 ```text
-Gravion local review v3.4.0
+Gravion local review v3.5.0
 Files: 1 (+1/-0) · risk LOW (0/100) · scan score 15/100
 
 MEDIUM a.js:2 — Weak hash algorithm used
@@ -134,9 +141,11 @@ For a compatible endpoint, use its base URL ending in `/v1` (the client appends 
     "staleDays": 21,
     "maxStaleRemindersPerSweep": 3,
     "maxSweepItems": 20,
-    "maxReviewFiles": 30,
-    "maxDiffChars": 28000,
-    "maxInlineFindings": 8
+    "maxReviewFiles": 300,
+    "maxDiffChars": 60000,
+    "maxInlineFindings": 8,
+    "maxScanFindings": 50,
+    "maxAiChunks": 12
   },
   "review": {
     "minimumConfidence": 0.78,
@@ -165,7 +174,7 @@ For local AI integration tests, set the environment variables in your shell. Nev
 
 ## Operational boundaries and known limits
 
-- Review coverage is bounded by `maxReviewFiles` and `maxDiffChars`; very large PRs are intentionally sampled rather than sent wholesale to a model.
+- Review coverage is bounded by `maxReviewFiles`, `maxDiffChars` and `maxAiChunks`; very large PRs are risk-prioritized and sampled rather than sent wholesale to a model, and skipped files plus findings overflow are reported in the comment itself.
 - Binary, removed, patchless, and secret-like files are not included in the AI review context.
 - The model can still miss bugs or make mistakes. A high-confidence result is not a guarantee; human review and CI remain required.
 - CI diagnosis receives workflow/job/step metadata, not raw logs. It reports hypotheses, not confirmed root causes.

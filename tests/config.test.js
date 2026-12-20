@@ -11,10 +11,10 @@ test('config values are merged and clamped to safe limits', () => {
   });
   assert.equal(config.features.aiPullRequestReview, false);
   assert.equal(config.features.welcomes, true);
-  assert.equal(config.limits.maxDiffChars, 100000);
-  assert.equal(config.limits.maxReviewFiles, 30);
+  assert.equal(config.limits.maxDiffChars, 400000);
+  assert.equal(config.limits.maxReviewFiles, 300);
   assert.equal(config.limits.maxSweepItems, 100);
-  assert.equal(config.limits.maxInlineFindings, 20);
+  assert.equal(config.limits.maxInlineFindings, 100);
   assert.equal(config.limits.maxStaleRemindersPerSweep, 10);
   assert.equal(config.review.minimumConfidence, 1);
 });

@@ -75,8 +75,13 @@ function applyCustomRules(files, compiledRules, { maxFindings = 20 } = {}) {
       }
     }
   }
-  findings.sort((a, b) => b.weight - a.weight);
-  return { findings: findings.slice(0, maxFindings), totalFindings: findings.length };
+  const SEV = { critical: 4, high: 3, medium: 2, low: 1 };
+  findings.sort((a, b) => (SEV[b.severity] || 0) - (SEV[a.severity] || 0) || b.weight - a.weight);
+  const overflow = findings.slice(maxFindings);
+  const overflowBySeverity = {};
+  for (const f of overflow) overflowBySeverity[f.severity] = (overflowBySeverity[f.severity] || 0) + 1;
+  return { findings: findings.slice(0, maxFindings), totalFindings: findings.length,
+    overflowCount: overflow.length, overflowBySeverity };
 }
 
 module.exports = { MAX_RULES, validateCustomRule, compileCustomRules, applyCustomRules };

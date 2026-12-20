@@ -1,9 +1,9 @@
 'use strict';
 const PROFILES = Object.freeze({
-  fast: Object.freeze({ minimumConfidence: 0.85, maxFindings: 5, verifier: false, adjudication: false, maxDiffChars: 14000, chunkFiles: 10 }),
-  balanced: Object.freeze({ minimumConfidence: 0.78, maxFindings: 8, verifier: true, adjudication: false, maxDiffChars: 28000, chunkFiles: 20 }),
-  deep: Object.freeze({ minimumConfidence: 0.7, maxFindings: 12, verifier: true, adjudication: true, maxDiffChars: 60000, chunkFiles: 30 }),
-  security: Object.freeze({ minimumConfidence: 0.72, maxFindings: 12, verifier: true, adjudication: true, securityOnly: true, maxDiffChars: 60000, chunkFiles: 30 }),
+  fast: Object.freeze({ minimumConfidence: 0.85, maxFindings: 5, verifier: false, adjudication: false, maxDiffChars: 24000, chunkFiles: 20, chunkChars: 16000 }),
+  balanced: Object.freeze({ minimumConfidence: 0.78, maxFindings: 8, verifier: true, adjudication: false, maxDiffChars: 60000, chunkFiles: 40, chunkChars: 24000 }),
+  deep: Object.freeze({ minimumConfidence: 0.7, maxFindings: 12, verifier: true, adjudication: true, maxDiffChars: 160000, chunkFiles: 50, chunkChars: 32000 }),
+  security: Object.freeze({ minimumConfidence: 0.72, maxFindings: 12, verifier: true, adjudication: true, securityOnly: true, maxDiffChars: 160000, chunkFiles: 50, chunkChars: 32000 }),
 });
 const SECURITY_CATEGORIES = new Set(['security','auth','authentication','authorization','injection','xss','ssrf','secret','crypto','path-traversal','command-injection','sql-injection','access-control']);
 function isSecurityFinding(f) {

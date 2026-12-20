@@ -116,15 +116,23 @@ and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing le
       </label>
       <label class="row">
         <span>maxReviewFiles</span>
-        <input type="number" min="1" data-limit="maxReviewFiles" value="30">
+        <input type="number" min="1" data-limit="maxReviewFiles" value="300">
       </label>
       <label class="row">
         <span>maxDiffChars</span>
-        <input type="number" min="1" data-limit="maxDiffChars" value="28000">
+        <input type="number" min="1" data-limit="maxDiffChars" value="60000">
       </label>
       <label class="row">
         <span>maxInlineFindings</span>
         <input type="number" min="1" data-limit="maxInlineFindings" value="8">
+      </label>
+      <label class="row">
+        <span>maxScanFindings</span>
+        <input type="number" min="1" data-limit="maxScanFindings" value="50">
+      </label>
+      <label class="row">
+        <span>maxAiChunks</span>
+        <input type="number" min="1" data-limit="maxAiChunks" value="12">
       </label>
       <label class="row">
         <span>maxCommentsPerRun</span>
@@ -138,7 +146,7 @@ and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing le
 <pre id="workflowOut"></pre>
 <button id="copyWorkflow" type="button">Copy workflow</button>
 <script>
-const DEFAULTS = {"version":1,"features":{"welcomes":true,"labels":true,"staleReminders":true,"aiIssueTriage":true,"aiPullRequestReview":true,"ciDiagnosis":true,"securityScan":true,"commands":true,"dependencySummaries":true,"mergeConflictNotices":true,"repoHealth":false,"duplicateIssueHints":true,"discussions":true,"reviewCoverage":false,"repoContext":true,"suggestedFixes":true,"customRules":true,"repoIndex":true,"weeklyDigest":false},"limits":{"staleDays":21,"maxStaleRemindersPerSweep":3,"maxSweepItems":20,"maxReviewFiles":30,"maxDiffChars":28000,"maxInlineFindings":8,"maxCommentsPerRun":10},"review":{"minimumConfidence":0.78,"verifyFindings":true,"includeLowSeverity":false,"profile":"balanced","customRules":[]},"dryRun":false};
+const DEFAULTS = {"version":1,"features":{"welcomes":true,"labels":true,"staleReminders":true,"aiIssueTriage":true,"aiPullRequestReview":true,"ciDiagnosis":true,"securityScan":true,"commands":true,"dependencySummaries":true,"mergeConflictNotices":true,"repoHealth":false,"duplicateIssueHints":true,"discussions":true,"reviewCoverage":false,"repoContext":true,"suggestedFixes":true,"customRules":true,"repoIndex":true,"weeklyDigest":false},"limits":{"staleDays":21,"maxStaleRemindersPerSweep":3,"maxSweepItems":20,"maxReviewFiles":300,"maxDiffChars":60000,"maxInlineFindings":8,"maxScanFindings":50,"maxAiChunks":12,"maxCommentsPerRun":10},"review":{"minimumConfidence":0.78,"verifyFindings":true,"includeLowSeverity":false,"profile":"balanced","customRules":[]},"dryRun":false};
 function collect() {
   const config = JSON.parse(JSON.stringify(DEFAULTS));
   document.querySelectorAll('[data-feature]').forEach((el) => { config.features[el.dataset.feature] = el.checked; });

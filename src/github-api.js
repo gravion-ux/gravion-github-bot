@@ -11,7 +11,9 @@ async function retrySafe(fn, { attempts = 3, idempotent = true, sleep = (ms) => 
     try { return await fn(i); } catch (error) {
       last = error;
       if (!isRetryable(error, { idempotent }) || i === attempts - 1) throw error;
-      await sleep(Math.min(5000, baseMs * 2 ** i));
+      const retryAfter = Number(error?.retryAfterMs) ||
+        Number(error?.response?.headers?.['retry-after']) * 1000 || 0;
+      await sleep(Math.min(10000, Math.max(baseMs * 2 ** i, retryAfter || 0)));
     }
   }
   throw last;

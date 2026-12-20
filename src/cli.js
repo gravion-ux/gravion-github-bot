@@ -8,7 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { scanFiles } = require('./scan');
-const { assessRisk, buildDiffContext } = require('./review');
+const { assessRisk, buildDiffContext, sortFindings, severityCounts, overflowSummary } = require('./review');
 const { fileContext, findLocalCallers } = require('./context');
 const { suggestFix } = require('./fixes');
 const { isSafeRepoPath } = require('./security');
@@ -64,21 +64,25 @@ function readLocalContents(root, maxFiles = 400, maxBytes = 200000) {
   return contents;
 }
 
-function reviewDiff(diffText, { root = process.cwd(), contents = null, config = null } = {}) {
+function reviewDiff(diffText, { root = process.cwd(), contents = null, config = null, maxFindings = null } = {}) {
   const files = parseUnifiedDiff(diffText);
   const additions = files.reduce((n, f) => n + (f.patch.match(/^\+[^+]/gm) || []).length, 0);
   const deletions = files.reduce((n, f) => n + (f.patch.match(/^-[^-]/gm) || []).length, 0);
   const risk = assessRisk(files, additions, deletions);
-  const scan = scanFiles(files, { maxFindings: 50 });
-  const { addedTexts, coverage } = buildDiffContext(files, 100000);
-  const local = contents || readLocalContents(root);
   const cfg = config || loadLocalConfig(root);
+  const cap = Number.isInteger(maxFindings) && maxFindings > 0 ? maxFindings
+    : (cfg.limits.maxScanFindings || 50);
+  const scan = scanFiles(files, { maxFindings: cap });
+  const { addedTexts, coverage, skipped } = buildDiffContext(files, cfg.limits.maxDiffChars || 100000);
+  const local = contents || readLocalContents(root);
   let customFindings = [];
   if (cfg.features.customRules !== false && cfg.review.customRules?.length) {
     const { rules } = compileCustomRules(cfg.review.customRules);
-    customFindings = applyCustomRules(files, rules, { maxFindings: 50 }).findings;
+    customFindings = applyCustomRules(files, rules, { maxFindings: cap }).findings;
   }
-  const findings = [...scan.findings, ...customFindings].map((f) => {
+  const merged = sortFindings([...scan.findings, ...customFindings]);
+  const totalFindings = scan.totalFindings + customFindings.length;
+  const findings = merged.slice(0, cap).map((f) => {
     const lineText = addedTexts.get(f.path)?.get(f.line) || '';
     const fix = suggestFix(lineText, f.rule);
     return { ...f, ...(fix ? { suggestedFix: fix.replacement } : {}) };
@@ -95,7 +99,10 @@ function reviewDiff(diffText, { root = process.cwd(), contents = null, config = 
   const index = buildIndex(local);
   const blast = blastRadius(index, files.map((f) => f.filename));
   return { version: VERSION, files: files.length, additions, deletions, risk, coverage,
-    scanScore: scan.score, findings, context,
+    scanScore: scan.score, findings, totalFindings,
+    overflowCount: Math.max(0, totalFindings - findings.length),
+    overflowBySeverity: severityCounts(merged.slice(cap)),
+    skipped, context,
     index: index.stats, blastRadius: blast };
 }
 
@@ -141,6 +148,14 @@ function renderText(result) {
       lines.push('', `Context ${ctx.path}: imports [${ctx.imports.join(', ')}]${callerText ? ` · ${callerText}` : ''}`);
     }
   }
+  const overflow = overflowSummary('Local review', result.findings.length,
+    result.totalFindings ?? result.findings.length, result.overflowBySeverity);
+  if (overflow) lines.push('', overflow.replace(/\*\*/g, ''));
+  if (result.skipped?.length) {
+    lines.push('', `Skipped files (${result.skipped.length}): ` +
+      result.skipped.slice(0, 20).map((x) => `${x.path} (${x.reason})`).join(', ') +
+      (result.skipped.length > 20 ? `, …and ${result.skipped.length - 20} more` : ''));
+  }
   if (result.blastRadius?.length) {
     lines.push('', `Blast radius: ${result.blastRadius.length} dependent file(s) may be affected: ` +
       result.blastRadius.slice(0, 10).map((b) => `${b.path} (depth ${b.depth})`).join(', '));
@@ -152,7 +167,7 @@ function renderText(result) {
 const HELP = `Gravion Bot CLI v${VERSION} — local diff review, no GitHub or network needed.
 
 Usage:
-  gravion review [--diff <file>] [--format text|json|sarif] [--fail-on low|medium|high|critical]
+  gravion review [--diff <file>] [--format text|json|sarif] [--fail-on low|medium|high|critical] [--max-findings <n>]
   gravion scan   (alias for review)
   gravion version
 
@@ -163,11 +178,12 @@ Without --diff, the unified diff is read from stdin, e.g.:
 Exit code is 1 when a finding at or above --fail-on exists (default: high).`;
 
 function parseArgs(argv) {
-  const args = { command: argv[0] || 'help', format: 'text', failOn: 'high', diff: null };
+  const args = { command: argv[0] || 'help', format: 'text', failOn: 'high', diff: null, maxFindings: null };
   for (let i = 1; i < argv.length; i += 1) {
     if (argv[i] === '--diff') args.diff = argv[++i];
     else if (argv[i] === '--format') args.format = argv[++i];
     else if (argv[i] === '--fail-on') args.failOn = argv[++i];
+    else if (argv[i] === '--max-findings') args.maxFindings = Number(argv[++i]);
     else if (argv[i] === '--help' || argv[i] === '-h') args.command = 'help';
   }
   return args;
@@ -180,7 +196,7 @@ function main(argv = process.argv.slice(2), io = {}) {
   if (!['review', 'scan'].includes(args.command)) { out(HELP); return args.command === 'help' ? 0 : 2; }
   if (!SEVERITY_RANK[args.failOn]) { out(`Unknown --fail-on value: ${args.failOn}`); return 2; }
   const diffText = args.diff ? fs.readFileSync(args.diff, 'utf8') : fs.readFileSync(0, 'utf8');
-  const result = reviewDiff(diffText, { root: io.root || process.cwd() });
+  const result = reviewDiff(diffText, { root: io.root || process.cwd(), maxFindings: args.maxFindings });
   out(args.format === 'json' ? JSON.stringify(result, null, 2)
     : args.format === 'sarif' ? renderSarif(result) : renderText(result));
   const threshold = SEVERITY_RANK[args.failOn];

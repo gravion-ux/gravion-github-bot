@@ -4,9 +4,11 @@ const LIMIT_CAPS = Object.freeze({
   staleDays: 365,
   maxStaleRemindersPerSweep: 10,
   maxSweepItems: 100,
-  maxReviewFiles: 50,
-  maxDiffChars: 100000,
-  maxInlineFindings: 20,
+  maxReviewFiles: 1000,
+  maxDiffChars: 400000,
+  maxInlineFindings: 100,
+  maxScanFindings: 200,
+  maxAiChunks: 24,
   maxCommentsPerRun: 50,
 });
 
@@ -38,9 +40,11 @@ const DEFAULT_CONFIG = Object.freeze({
     staleDays: 21,
     maxStaleRemindersPerSweep: 3,
     maxSweepItems: 20,
-    maxReviewFiles: 30,
-    maxDiffChars: 28000,
+    maxReviewFiles: 300,
+    maxDiffChars: 60000,
     maxInlineFindings: 8,
+    maxScanFindings: 50,
+    maxAiChunks: 12,
     maxCommentsPerRun: 10,
   }),
   review: Object.freeze({

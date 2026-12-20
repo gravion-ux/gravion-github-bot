@@ -121,7 +121,7 @@ test('CLI exit codes honour --fail-on and version/help work', () => {
   assert.equal(main(['help'], io), 0);
   assert.equal(main(['bogus'], io), 2);
   assert.deepEqual(parseArgs(['review', '--fail-on', 'low', '--format', 'json']),
-    { command: 'review', format: 'json', failOn: 'low', diff: null });
+    { command: 'review', format: 'json', failOn: 'low', diff: null, maxFindings: null });
 });
 
 test('config defaults enable repo context and suggested fixes, toggles work', () => {

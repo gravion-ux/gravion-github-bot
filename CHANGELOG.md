@@ -1,5 +1,17 @@
 # Changelog
 
+## v3.5.0 — 2026-12-20
+
+- Large-PR limits: risk-prioritization before the file cap (default 300,
+  max 1000), adaptive per-file diff budget, character+file AI chunking
+  (`limits.maxAiChunks` default 12, max 24), per-chunk repo context.
+- Severity-first findings cap with honest overflow summary by severity in
+  PR comments and CLI; caps configurable (`maxInlineFindings` to 100,
+  new `maxScanFindings` default 50 to 200, CLI `--max-findings`).
+- Skipped files listed in a collapsible PR-comment section with reasons.
+- GitHub API retries honour `Retry-After` (capped at 10s).
+- 336 tests (8 new production regression tests).
+
 ## v3.4.0 — 2026-12-20
 
 - Full repo index on the PR review path (bounded tree/contents fetch,

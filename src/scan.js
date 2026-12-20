@@ -162,9 +162,16 @@ function scanFiles(files, { maxFindings = 10 } = {}) {
       }
     }
   }
-  findings.sort((a, b) => b.weight - a.weight);
+  const SEV = { critical: 4, high: 3, medium: 2, low: 1 };
+  findings.sort((a, b) => (SEV[b.severity] || 0) - (SEV[a.severity] || 0) || b.weight - a.weight ||
+    String(a.path).localeCompare(String(b.path)) || a.line - b.line);
   const score = Math.min(100, findings.reduce((sum, f) => sum + f.weight, 0));
-  return { findings: findings.slice(0, maxFindings), totalFindings: findings.length, score };
+  const shown = findings.slice(0, maxFindings);
+  const overflow = findings.slice(maxFindings);
+  const overflowBySeverity = {};
+  for (const f of overflow) overflowBySeverity[f.severity] = (overflowBySeverity[f.severity] || 0) + 1;
+  return { findings: shown, totalFindings: findings.length, score,
+    overflowCount: overflow.length, overflowBySeverity };
 }
 
 // Inline suppression: `gravion-ignore` silences every rule on the line,
