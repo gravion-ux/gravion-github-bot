@@ -113,7 +113,7 @@ Gravion Bot is deliberately **assistive, not autonomous with write access to sou
 
 `pull_request_target` is a privileged event (opened/reopened/synchronize/closed). This workflow uses it only to run trusted default-branch bot code and call GitHub APIs. **Do not add a checkout of `github.event.pull_request.head.sha`, nor run build/test scripts from the contributor's branch in this job.**
 
-**Known limitation (observed December 2026):** some public repositories see `pull_request_target` runs blocked or failing at startup. That is why the caller workflow also keeps a 30-minute scheduled sweep: welcomes, size labels and merge thanks still happen, just delayed, instead of the bot silently doing nothing. Duplicate-comment markers make the event path and the sweep safe to run together.
+**Required setup (since 2 December 2026):** GitHub blocks `pull_request_target` in public repositories by default, so bot runs end in `startup_failure` with zero jobs unless an Actions event policy allows the event for the caller workflow file. Create the scoped policy from INSTALL.md once per repository. The caller workflow also keeps a 30-minute scheduled sweep as a fallback: welcomes, size labels and merge thanks still happen, just delayed, instead of the bot silently doing nothing. Duplicate-comment markers make the event path and the sweep safe to run together.
 
 ## Install in another repository
 
@@ -221,7 +221,7 @@ AI is optional and generic: any compatible HTTPS endpoint the repository adminis
 
 ## Troubleshooting
 
-- **No PR welcome appears:** check whether the `pull_request_target` run was blocked at startup (see known limitation above); the 30-minute sweep should still greet. Check `features.welcomes` is not `false`, and that the author is not the repository owner or a bot (both are skipped by design; `allow-owner` exists for smoke tests only).
+- **No PR welcome appears:** check whether the `pull_request_target` run was blocked at startup (missing Actions event policy, see required setup above); the 30-minute sweep should still greet. Check `features.welcomes` is not `false`, and that the author is not the repository owner or a bot (both are skipped by design; `allow-owner` exists for smoke tests only).
 - **No size label:** check `features.labels`; labels are created on first use.
 - **AI does nothing:** all three of key, model and HTTPS base URL must be set; check the workflow log for a safe `AI request failed safely` warning (it never prints the key).
 - **Duplicate comments:** markers prevent repeats; if you see one, file an issue with the comment links.
