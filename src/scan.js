@@ -216,6 +216,13 @@ function isFalsePositive(ruleId, text, samplePath = false) {
   // not credentials. The same value in production code still flags.
   if (ruleId === 'secret-like-assignment' && samplePath &&
       /(abcdefgh|12345678|87654321|qwerty)/i.test(t)) return true;
+  // A secret assignment nested inside a quoted string in a test file is
+  // fixture data for the scanner itself, not a committed credential.
+  if (ruleId === 'secret-like-assignment' && samplePath &&
+      /^\s*['"`][^'"`]*\b(api[_-]?key|secret|password|token)\b\s*[:=]/i.test(t)) return true;
+  // Repeated-character sample values in fixtures are placeholders too.
+  if (ruleId === 'secret-like-assignment' && samplePath &&
+      /(['"])(\w)\2{11,}\1/.test(t)) return true;
   if (ruleId === 'xss-sink' && SANITIZED.test(t)) return true;
   if (ruleId === 'sql-string-building' && /\?|%s|:\w+/.test(t) && !/(\+|\$\{|format\()/.test(t)) return true;
   if (ruleId === 'dynamic-code-eval' && /JSON\.parse/.test(t)) return true;

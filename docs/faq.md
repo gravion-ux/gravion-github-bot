@@ -44,3 +44,12 @@ Every feature is a boolean in `.gravion.json` under `features`. Use the
 config builder in `docs/dashboard.html` to generate the file.
 
 Built by Priyanshu Kumar Thakur.
+
+
+## v3.7 additions
+
+- `features.pathLabels` (default on): path-based PR labels, existing labels only.
+- `features.reviewerSuggestions` (default off): CODEOWNERS reviewer suggestions + idempotent review requests.
+- Stale PR nudges target requested reviewers when a PR is waiting on review; drafts never nudge.
+- Type risks: literal arguments contradicting declared parameter types, import-evidence gated.
+- Setup helpers: `gravion init` and `gravion doctor`.

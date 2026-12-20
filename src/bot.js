@@ -7,7 +7,7 @@ const { reviewPullRequest } = require('./review');
 const { diagnoseWorkflowRun } = require('./ci');
 const { handleCommand } = require('./commands');
 const { safeCommentText } = require('./security');
-const { dependencySummary, mergeConflictNotice, discussionWelcome, DISCUSSION_MARKER, staleDecision, duplicateCandidates } = require('./automation');
+const { dependencySummary, mergeConflictNotice, discussionWelcome, DISCUSSION_MARKER, staleDecision, duplicateCandidates, pathLabels, suggestReviewers, stalePrNudge } = require('./automation');
 const { createLogger } = require('./observability');
 const { retrySafe } = require('./github-api');
 const { buildDigest, DIGEST_MARKER } = require('./digest');
@@ -74,7 +74,7 @@ function labelSuggestions(title, body) {
   return labels;
 }
 
-function welcomePrBody(user, firstTime, repo, size) {
+function welcomePrBody(user, firstTime, repo, size, extras = {}) {
   const lines = [
     MARKERS.welcomePr,
     `Namaste @${user}, and thank you for opening this pull request${firstTime ? ' — welcome to Gravion, this looks like your first contribution here 🎉' : ''}.`,
@@ -85,6 +85,8 @@ function welcomePrBody(user, firstTime, repo, size) {
     '- [ ] Tests cover the change where the project has tests',
   ];
   if (size) lines.push('', `Size: **${size.name}** (${size.total} changed lines).${size.name === 'size/XL' ? ' Large pull requests are easier to review when split into smaller pieces, if practical.' : ''}`);
+  if (extras.reviewers?.length) lines.push('', `Suggested reviewers from CODEOWNERS: ${extras.reviewers.map((r) => `@${r}`).join(', ')}.`);
+  if (extras.pathLabels?.length) lines.push('', `Areas touched: ${extras.pathLabels.map((l) => `\`${l}\``).join(', ')}.`);
   if (firstTime) lines.push('', 'New here? Small, focused pull requests get merged fastest. Questions are welcome on this thread.');
   lines.push('', `— Gravion Bot, an automated helper for ${repo}`);
   return lines.join('\n');
@@ -222,6 +224,39 @@ async function applySizeLabel(github, owner, repo, pr) {
   }
 }
 
+async function prAutomationExtras(github, owner, repo, pr, config) {
+  const extras = { reviewers: [], pathLabels: [] };
+  if (!config.features.pathLabels && !config.features.reviewerSuggestions) return extras;
+  try {
+    const files = await github.paginate(github.rest.pulls.listFiles,
+      { owner, repo, pull_number: pr.number, per_page: 100 });
+    const changed = (files || []).slice(0, 300);
+    if (config.features.pathLabels) {
+      extras.pathLabels = pathLabels(changed);
+      if (extras.pathLabels.length && !config.dryRun) {
+        await applyExistingLabels(github, owner, repo, pr.number, extras.pathLabels);
+      }
+    }
+    if (config.features.reviewerSuggestions) {
+      let codeowners = '';
+      for (const path of ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS']) {
+        try {
+          const res = await github.rest.repos.getContent({ owner, repo, path });
+          if (res.data?.content) { codeowners = Buffer.from(res.data.content, 'base64').toString('utf8'); break; }
+        } catch { /* try next location */ }
+      }
+      extras.reviewers = suggestReviewers(changed, codeowners, pr.user?.login);
+      const already = new Set((pr.requested_reviewers || []).map((r) => (r.login || '').toLowerCase()));
+      const fresh = extras.reviewers.filter((r) => !r.includes('/') && !already.has(r.toLowerCase()));
+      if (fresh.length && !config.dryRun && github.rest.pulls.requestReviewers) {
+        try { await github.rest.pulls.requestReviewers({ owner, repo, pull_number: pr.number, reviewers: fresh }); }
+        catch { /* suggestion still shows in the welcome comment */ }
+      }
+    }
+  } catch { /* automation extras are best-effort, never block review */ }
+  return extras;
+}
+
 async function sweep({ github, context, core }, config, allowOwner) {
   const { owner, repo } = context.repo;
   const repoName = `${owner}/${repo}`;
@@ -258,7 +293,15 @@ async function sweep({ github, context, core }, config, allowOwner) {
         if (nudged >= config.limits.maxStaleRemindersPerSweep) break;
         if (shouldSkip(item.user?.login, allowOwner, owner) || staleDecision(item, now, config.limits.staleDays) === 'exempt' || !isStale(item.updated_at, now, config.limits.staleDays)) continue;
         const kind = item.pull_request ? 'pull request' : 'issue';
-        if (await commentOnce(github, owner, repo, item.number, MARKERS.stale(staleBucket(now)), staleBody(item.user.login, kind, repoName, now, config.limits.staleDays), { dryRun: config.dryRun })) nudged += 1;
+        const nudge = stalePrNudge(item, now, config.limits.staleDays);
+        if (item.pull_request && !nudge) continue; // draft PRs never nudge
+        const body = nudge?.audience === 'reviewers'
+          ? [MARKERS.stale(staleBucket(now)),
+             `Namaste ${nudge.reviewers.map((r) => `@${r}`).join(', ')}, this pull request has been waiting for review with no activity for over ${config.limits.staleDays} days.`,
+             '', 'A short look or a note on what is blocking would help the author a lot — thank you.',
+             '', `— Gravion Bot, an automated helper for ${repoName}`].join('\n')
+          : staleBody(item.user.login, kind, repoName, now, config.limits.staleDays);
+        if (await commentOnce(github, owner, repo, item.number, MARKERS.stale(staleBucket(now)), body, { dryRun: config.dryRun })) nudged += 1;
       }
     } catch (error) {
       core.warning?.(`Stale reminder sweep was skipped: ${String(error.message || error).slice(0, 160)}`);
@@ -348,9 +391,11 @@ async function run({ github, context, core = { info() {}, warning() {} } }, opti
         `<!-- gravion-bot:conflict:${pr.head?.sha || ''} -->\n${conflict}\n\n— Gravion Bot`, { dryRun: config.dryRun });
     }
     const size = (config.features.labels && !config.dryRun) ? await applySizeLabel(github, owner, repo, pr) : null;
+    const extras = ['opened', 'reopened'].includes(payload.action)
+      ? await prAutomationExtras(github, owner, repo, pr, config) : { reviewers: [], pathLabels: [] };
     if (config.features.welcomes && ['opened', 'reopened'].includes(payload.action)) {
       const first = await isFirstContribution(github, owner, repo, pr.user.login);
-      const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size), { dryRun: config.dryRun });
+      const posted = await commentOnce(github, owner, repo, pr.number, MARKERS.welcomePr, welcomePrBody(pr.user.login, first, repoName, size, extras), { dryRun: config.dryRun });
       core.info(JSON.stringify({ event: 'pr_welcome', pr: pr.number, posted, first, size: size?.name || null }));
     }
     if (config.features.aiPullRequestReview || config.features.securityScan !== false) {
@@ -417,5 +462,5 @@ module.exports = {
   sizeLabel, isSecurityIssue, titleKeywords, staleBucket, isStale,
   welcomePrBody, welcomeIssueBody, staleBody, mergedBody, ciBody,
   alreadyCommented, commentOnce, applyExistingLabels, findSimilarIssues, findNextIssues,
-  applySizeLabel, sweep, run,
+  applySizeLabel, prAutomationExtras, sweep, run,
 };

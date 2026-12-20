@@ -1,4 +1,4 @@
-# Gravion Bot v3.6
+# Gravion Bot v3.7
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
@@ -7,7 +7,17 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-20%20%7C%2022%20%7C%2024-brightgreen.svg)](package.json)
 
-## What is new in v3.6
+## What is new in v3.7
+
+- **Path-based PR labels:** changed paths map to `documentation` / `tests` / `ci` / `dependencies` / `security` labels — only labels that already exist in your repo are applied, never new clutter. Toggle `features.pathLabels` (on by default).
+- **CODEOWNERS reviewer suggestions:** owners of the touched paths (last matching pattern wins, author and bots excluded) are named in the welcome comment and, with `features.reviewerSuggestions` on, requested as reviewers idempotently.
+- **Stale PR nudges go to the right audience:** a PR waiting on requested reviewers nudges the reviewers, not the author; drafts never nudge. Monthly marker keeps it to one nudge per month.
+- **Type-aware review step:** literal arguments that contradict a declared parameter type (`greet(42)` where `name: string`) are reported as type risks with file/line evidence — same import-evidence precision gate as arity risks; union/`any` types never claim.
+- **Easier setup:** `gravion init` writes a starter `.gravion.json` (never overwrites without `--force`); `gravion doctor` checks config validity, caller workflow, CODEOWNERS and Node version in one pass. CLI text output now opens with a severity summary.
+- **Bigger real-repo precision corpus:** last-commit diffs across 67 sibling repositories (187 files) produced 5 findings, all true `innerHTML` sinks, 0 false positives after one fixture-secret guard fix.
+- 361 tests, benchmark fixture 52 cases, precision/recall 1.0 on the fixture.
+
+## What was new in v3.6
 
 - **Semantic signature index:** the repo index now extracts function signatures (parameters, defaults, rest, types, return type) and a plain-call graph. Calls whose argument count cannot satisfy the single known definition are reported as arity risks with exact file/line evidence — only when the caller actually imports the defining file, so same-named builtins elsewhere never produce a claim. Signatures and arity risks reach the PR review context, the risk score and the local CLI.
 - **Real-repo precision pass:** measured on this project's own recent diffs plus sibling repositories, every false positive was traced and fixed — benchmark/sample/docs/data paths keep only the secret rule, rule-definition lines no longer match their own patterns (regex literals are stripped before scanning), the SQL rule requires a real SQL shape, sequential fixture secrets and secret-scan workflow filenames no longer flag. Corpus findings went 39 → 0 with benchmark recall unchanged.
@@ -53,7 +63,7 @@ printf 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,2 @@\n const 
 ```
 
 ```text
-Gravion local review v3.6.0
+Gravion local review v3.7.0
 Files: 1 (+1/-0) · risk LOW (0/100) · scan score 15/100
 
 MEDIUM a.js:2 — Weak hash algorithm used

@@ -94,6 +94,14 @@ and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing le
         <input type="checkbox" data-feature="weeklyDigest">
         <span>Weekly maintainer digest issue (one per week)</span>
       </label>
+      <label class="row">
+        <input type="checkbox" data-feature="pathLabels" checked>
+        <span>Path-based PR labels (documentation/tests/ci/dependencies/security, existing labels only)</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" data-feature="reviewerSuggestions">
+        <span>CODEOWNERS reviewer suggestions + review requests</span>
+      </label>
       <label class="row"><input type="checkbox" id="dryRun"><span>Dry run (report intended comments, post nothing)</span></label>
       <label class="row"><input type="checkbox" id="ai"><span>Include optional AI inputs in the workflow</span></label>
 </fieldset>
@@ -146,7 +154,7 @@ and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing le
 <pre id="workflowOut"></pre>
 <button id="copyWorkflow" type="button">Copy workflow</button>
 <script>
-const DEFAULTS = {"version":1,"features":{"welcomes":true,"labels":true,"staleReminders":true,"aiIssueTriage":true,"aiPullRequestReview":true,"ciDiagnosis":true,"securityScan":true,"commands":true,"dependencySummaries":true,"mergeConflictNotices":true,"repoHealth":false,"duplicateIssueHints":true,"discussions":true,"reviewCoverage":false,"repoContext":true,"suggestedFixes":true,"customRules":true,"repoIndex":true,"weeklyDigest":false},"limits":{"staleDays":21,"maxStaleRemindersPerSweep":3,"maxSweepItems":20,"maxReviewFiles":300,"maxDiffChars":60000,"maxInlineFindings":8,"maxScanFindings":50,"maxAiChunks":12,"maxCommentsPerRun":10},"review":{"minimumConfidence":0.78,"verifyFindings":true,"includeLowSeverity":false,"profile":"balanced","customRules":[]},"dryRun":false};
+const DEFAULTS = {"version":1,"features":{"welcomes":true,"labels":true,"staleReminders":true,"aiIssueTriage":true,"aiPullRequestReview":true,"ciDiagnosis":true,"securityScan":true,"commands":true,"dependencySummaries":true,"mergeConflictNotices":true,"repoHealth":false,"duplicateIssueHints":true,"discussions":true,"reviewCoverage":false,"repoContext":true,"suggestedFixes":true,"customRules":true,"repoIndex":true,"weeklyDigest":false,"pathLabels":true,"reviewerSuggestions":false},"limits":{"staleDays":21,"maxStaleRemindersPerSweep":3,"maxSweepItems":20,"maxReviewFiles":300,"maxDiffChars":60000,"maxInlineFindings":8,"maxScanFindings":50,"maxAiChunks":12,"maxCommentsPerRun":10},"review":{"minimumConfidence":0.78,"verifyFindings":true,"includeLowSeverity":false,"profile":"balanced","customRules":[]},"dryRun":false};
 function collect() {
   const config = JSON.parse(JSON.stringify(DEFAULTS));
   document.querySelectorAll('[data-feature]').forEach((el) => { config.features[el.dataset.feature] = el.checked; });

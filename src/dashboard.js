@@ -26,6 +26,8 @@ const FEATURE_LABELS = Object.freeze({
   customRules: 'Custom review rules from .gravion.json',
   repoIndex: 'Full repo index + blast radius on PR reviews',
   weeklyDigest: 'Weekly maintainer digest issue (one per week)',
+  pathLabels: 'Path-based PR labels (documentation/tests/ci/dependencies/security, existing labels only)',
+  reviewerSuggestions: 'CODEOWNERS reviewer suggestions + review requests',
 });
 
 const DEFAULT_SCHEDULE = '17,47 * * * *';

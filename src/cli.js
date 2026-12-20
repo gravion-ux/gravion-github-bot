@@ -15,7 +15,7 @@ const { isSafeRepoPath } = require('./security');
 const { buildIndex, blastRadius, signatureContext } = require('./repo-index');
 const { compileCustomRules, applyCustomRules } = require('./custom-rules');
 const { extractSignatures } = require('./signatures');
-const { mergeConfig } = require('./config');
+const { mergeConfig, validateConfig, DEFAULT_CONFIG } = require('./config');
 
 const VERSION = require('../package.json').version;
 const SEVERITY_RANK = { low: 1, medium: 2, high: 3, critical: 4 };
@@ -126,7 +126,8 @@ function reviewDiff(diffText, { root = process.cwd(), contents = null, config = 
       }
       return fromIndex.slice(0, 12);
     })(),
-    arityRisks: index.arityRisks.slice(0, 20) };
+    arityRisks: index.arityRisks.slice(0, 20),
+    typeRisks: (index.typeRisks || []).slice(0, 20) };
 }
 
 function renderSarif(result) {
@@ -159,6 +160,13 @@ function renderText(result) {
     `Files: ${result.files} (+${result.additions}/-${result.deletions}) · risk ${result.risk.level.toUpperCase()} (${result.risk.score}/100) · scan score ${result.scanScore}/100`,
   ];
   if (result.risk.reasons.length) lines.push(`Risk signals: ${result.risk.reasons.join('; ')}`);
+  if (result.findings.length) {
+    const counts = severityCounts(result.findings);
+    lines.push(`Findings: ${result.findings.length} shown` +
+      (result.totalFindings > result.findings.length ? ` of ${result.totalFindings}` : '') +
+      ' — ' + ['critical','high','medium','low'].filter((k) => counts[k])
+        .map((k) => `${counts[k]} ${k}`).join(', '));
+  }
   if (!result.findings.length) lines.push('', 'No risky patterns found on added lines.');
   for (const f of result.findings) {
     lines.push('', `${f.severity.toUpperCase()} ${f.path}:${f.line} — ${f.title}`, `  ${f.advice}`);
@@ -184,6 +192,10 @@ function renderText(result) {
       ` defined in ${entry.definitions[0]?.path}:${entry.definitions[0]?.line}` +
       (entry.callers.length ? ` · callers: ${entry.callers.join(', ')}` : ''));
   }
+  for (const risk of result.typeRisks || []) {
+    lines.push('', `Type risk ${risk.path}:${risk.line} — ${risk.reason} ` +
+      `(defined in ${risk.definedIn}:${risk.definedLine})`);
+  }
   for (const risk of result.arityRisks || []) {
     lines.push('', `Arity risk ${risk.path}:${risk.line} — ${risk.reason} ` +
       `(defined in ${risk.definedIn}:${risk.definedLine})`);
@@ -196,11 +208,65 @@ function renderText(result) {
   return lines.join('\n');
 }
 
+function initConfig(root = process.cwd(), { force = false } = {}) {
+  const target = path.join(root, '.gravion.json');
+  if (fs.existsSync(target) && !force) {
+    return { ok: false, path: target, message: '.gravion.json already exists; use --force to overwrite.' };
+  }
+  const template = { version: 1,
+    features: { ...DEFAULT_CONFIG.features },
+    limits: { ...DEFAULT_CONFIG.limits },
+    review: { minimumConfidence: 0.78, verifyFindings: true,
+      includeLowSeverity: false, profile: 'balanced', customRules: [] },
+    dryRun: false };
+  fs.writeFileSync(target, `${JSON.stringify(template, null, 2)}\n`);
+  return { ok: true, path: target, message: `Wrote ${target}. Toggle features there; run 'gravion doctor' to verify setup.` };
+}
+
+function doctor(root = process.cwd()) {
+  const checks = [];
+  const configPath = path.join(root, '.gravion.json');
+  if (!fs.existsSync(configPath)) {
+    checks.push({ name: 'config', status: 'warn', detail: 'no .gravion.json — defaults will be used; run gravion init' });
+  } else {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      const verdict = validateConfig(parsed);
+      checks.push({ name: 'config', status: verdict.ok ? 'ok' : 'error',
+        detail: verdict.ok ? '.gravion.json valid' : verdict.errors.join('; ') });
+      for (const warning of verdict.warnings) checks.push({ name: 'config', status: 'warn', detail: warning });
+    } catch (error) {
+      checks.push({ name: 'config', status: 'error', detail: `.gravion.json is not valid JSON: ${String(error.message).slice(0, 120)}` });
+    }
+  }
+  const workflowDir = path.join(root, '.github', 'workflows');
+  let workflowFound = false;
+  try {
+    for (const name of fs.readdirSync(workflowDir)) {
+      if (/\.ya?ml$/.test(name) &&
+          /gravionbot/i.test(fs.readFileSync(path.join(workflowDir, name), 'utf8'))) workflowFound = true;
+    }
+  } catch { /* no workflows dir */ }
+  checks.push({ name: 'workflow', status: workflowFound ? 'ok' : 'warn',
+    detail: workflowFound ? 'caller workflow references gravionbot'
+      : 'no workflow referencing gravionbot found under .github/workflows' });
+  const codeowners = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS']
+    .some((rel) => fs.existsSync(path.join(root, rel)));
+  checks.push({ name: 'codeowners', status: codeowners ? 'ok' : 'warn',
+    detail: codeowners ? 'CODEOWNERS present (reviewer suggestions can work)'
+      : 'no CODEOWNERS file — reviewer suggestions will stay empty' });
+  checks.push({ name: 'node', status: Number(process.versions.node.split('.')[0]) >= 20 ? 'ok' : 'error',
+    detail: `node ${process.versions.node} (needs >= 20)` });
+  return { ok: checks.every((c) => c.status !== 'error'), checks };
+}
+
 const HELP = `Gravion Bot CLI v${VERSION} — local diff review, no GitHub or network needed.
 
 Usage:
   gravion review [--diff <file>] [--format text|json|sarif] [--fail-on low|medium|high|critical] [--max-findings <n>]
   gravion scan   (alias for review)
+  gravion init [--force]   write a starter .gravion.json
+  gravion doctor           check config, workflow, CODEOWNERS and node version
   gravion version
 
 Without --diff, the unified diff is read from stdin, e.g.:
@@ -216,6 +282,7 @@ function parseArgs(argv) {
     else if (argv[i] === '--format') args.format = argv[++i];
     else if (argv[i] === '--fail-on') args.failOn = argv[++i];
     else if (argv[i] === '--max-findings') args.maxFindings = Number(argv[++i]);
+    else if (argv[i] === '--force') args.force = true;
     else if (argv[i] === '--help' || argv[i] === '-h') args.command = 'help';
   }
   return args;
@@ -225,6 +292,19 @@ function main(argv = process.argv.slice(2), io = {}) {
   const args = parseArgs(argv);
   const out = io.stdout || ((text) => process.stdout.write(`${text}\n`));
   if (args.command === 'version' || args.command === '--version') { out(VERSION); return 0; }
+  if (args.command === 'init') {
+    const result = initConfig(io.root || process.cwd(), { force: args.force === true });
+    out(result.message);
+    return result.ok ? 0 : 1;
+  }
+  if (args.command === 'doctor') {
+    const result = doctor(io.root || process.cwd());
+    for (const check of result.checks) {
+      out(`${check.status === 'ok' ? 'OK  ' : check.status === 'warn' ? 'WARN' : 'FAIL'} ${check.name}: ${check.detail}`);
+    }
+    out(result.ok ? 'Doctor: setup usable.' : 'Doctor: fix the FAIL lines above.');
+    return result.ok ? 0 : 1;
+  }
   if (!['review', 'scan'].includes(args.command)) { out(HELP); return args.command === 'help' ? 0 : 2; }
   if (!SEVERITY_RANK[args.failOn]) { out(`Unknown --fail-on value: ${args.failOn}`); return 2; }
   const diffText = args.diff ? fs.readFileSync(args.diff, 'utf8') : fs.readFileSync(0, 'utf8');
@@ -235,4 +315,4 @@ function main(argv = process.argv.slice(2), io = {}) {
   return result.findings.some((f) => SEVERITY_RANK[f.severity] >= threshold) ? 1 : 0;
 }
 
-module.exports = { parseUnifiedDiff, readLocalContents, reviewDiff, renderText, renderSarif, parseArgs, main, HELP, loadLocalConfig };
+module.exports = { parseUnifiedDiff, readLocalContents, reviewDiff, renderText, renderSarif, parseArgs, main, HELP, loadLocalConfig, initConfig, doctor };

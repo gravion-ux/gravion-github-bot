@@ -8,7 +8,7 @@
 
 const { extractImports, extractSymbols } = require('./context');
 const { isSafeRepoPath } = require('./security');
-const { extractSignatures, extractCalls, arityRisks } = require('./signatures');
+const { extractSignatures, extractCalls, arityRisks, typeRisks } = require('./signatures');
 
 const MAX_FILES = 1000;
 const MAX_SYMBOLS_PER_FILE = 50;
@@ -78,12 +78,13 @@ function buildIndex(contents, { maxFiles = MAX_FILES } = {}) {
     }
   }
   const risks = arityRisks(definitions, callsByPath, { importsOf });
+  const tRisks = typeRisks(definitions, callsByPath, { importsOf });
   return { paths, symbols, importsOf, dependents, edges, definitions,
-    callsByPath, callEdges, arityRisks: risks,
+    callsByPath, callEdges, arityRisks: risks, typeRisks: tRisks,
     stats: { files: paths.length, symbols: symbols.size, edges,
       definitions: [...definitions.values()].reduce((n, d) => n + d.length, 0),
       callEdges: [...callEdges.values()].reduce((n, c) => n + c.size, 0),
-      arityRisks: risks.length } };
+      arityRisks: risks.length, typeRisks: tRisks.length } };
 }
 
 // Transitive dependents of the changed files, bounded by depth and count.
@@ -137,7 +138,8 @@ function signatureContext(index, symbols, { maxSymbols = 12 } = {}) {
         .filter((caller) => defs.some((d) => d.path === caller ||
           (index.importsOf?.get(caller) || []).includes(d.path)))
         .slice(0, 8),
-      arityRisks: (index.arityRisks || []).filter((r) => r.symbol === symbol) });
+      arityRisks: (index.arityRisks || []).filter((r) => r.symbol === symbol),
+      typeRisks: (index.typeRisks || []).filter((r) => r.symbol === symbol) });
   }
   return out;
 }

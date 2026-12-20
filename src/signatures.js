@@ -184,9 +184,10 @@ function extractCalls(text, { maxCalls = 500 } = {}) {
       else if (ch === ')') { depth -= 1; if (depth === 0) { end = i; break; } }
     }
     if (end === -1) continue;
+    const argText = source.slice(open + 1, end);
     out.push({ name, receiver: receiver || (dotted ? '.' : null),
-      argCount: /(^|,)\s*(\.\.\.|\*)/.test(source.slice(open + 1, end)) ? null
-        : countArgs(source.slice(open + 1, end)),
+      argCount: /(^|,)\s*(\.\.\.|\*)/.test(argText) ? null : countArgs(argText),
+      argTypes: splitTopLevel(argText).map(literalType),
       line: source.slice(0, match.index).split('\n').length });
     if (out.length >= maxCalls) break;
   }
@@ -225,4 +226,52 @@ function arityRisks(definitions, callsByPath, { maxRisks = 20, importsOf = null 
   return risks;
 }
 
-module.exports = { extractSignatures, extractCalls, arityRisks, parseParams, splitTopLevel, countArgs };
+// Literal argument type: only unambiguous primitives. Anything else
+// (identifier, expression, template with interpolation) is null and can
+// never produce a type claim.
+function literalType(arg) {
+  const t = String(arg || '').trim();
+  if (/^'(?:[^'\\]|\\.)*'$/.test(t) || /^"(?:[^"\\]|\\.)*"$/.test(t)) return 'string';
+  if (/^`[^`$]*`$/.test(t)) return 'string';
+  if (/^-?\d[\d_]*(\.\d+)?$/.test(t)) return 'number';
+  if (/^(true|false)$/.test(t)) return 'boolean';
+  if (/^null$/.test(t)) return 'null';
+  if (/^\[/.test(t)) return 'array';
+  if (/^\{/.test(t)) return 'object';
+  return null;
+}
+const TYPE_ALIASES = { string: 'string', str: 'string', number: 'number', int: 'number',
+  integer: 'number', float: 'number', double: 'number', boolean: 'boolean', bool: 'boolean' };
+// Type risks: a literal argument whose primitive type contradicts the
+// declared parameter type of the single known definition. Same precision
+// gates as arity: plain calls only, caller imports the defining file,
+// union/any/unknown types never claim.
+function typeRisks(definitions, callsByPath, { maxRisks = 20, importsOf = null } = {}) {
+  const risks = [];
+  for (const [path, calls] of Object.entries(callsByPath || {})) {
+    for (const call of calls || []) {
+      if (call.receiver || call.argCount === null || !call.argTypes) continue;
+      const defs = definitions.get(call.name) || [];
+      if (defs.length !== 1) continue;
+      const def = defs[0];
+      if (def.path === path && def.line === call.line) continue;
+      if (importsOf && def.path !== path &&
+          !(importsOf.get(path) || []).includes(def.path)) continue;
+      (def.params || []).forEach((param, i) => {
+        const declared = TYPE_ALIASES[String(param.type || '').toLowerCase()];
+        const actual = call.argTypes[i];
+        if (!declared || !actual || actual === 'null' || declared === actual) return;
+        if (risks.length >= maxRisks) return;
+        risks.push({ symbol: call.name, path, line: call.line, param: param.name,
+          declaredType: declared, actualType: actual,
+          definedIn: def.path, definedLine: def.line, signature: def.signature,
+          reason: `argument ${i + 1} (${param.name}) is a ${actual} literal but ${def.signature} declares ${declared}` });
+      });
+      if (risks.length >= maxRisks) return risks;
+    }
+  }
+  return risks;
+}
+
+module.exports = { extractSignatures, extractCalls, arityRisks, parseParams, splitTopLevel, countArgs,
+  literalType, typeRisks };

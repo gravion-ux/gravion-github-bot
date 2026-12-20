@@ -49,3 +49,12 @@ the owner to accept the developer agreement and confirm the listing).
 - Large PRs are sampled within configured budgets with explicit
   incomplete-coverage reporting.
 - Bot comments use the GitHub Actions identity, not a custom avatar.
+
+
+## v3.7 additions
+
+- `features.pathLabels` (default on): path-based PR labels, existing labels only.
+- `features.reviewerSuggestions` (default off): CODEOWNERS reviewer suggestions + idempotent review requests.
+- Stale PR nudges target requested reviewers when a PR is waiting on review; drafts never nudge.
+- Type risks: literal arguments contradicting declared parameter types, import-evidence gated.
+- Setup helpers: `gravion init` and `gravion doctor`.

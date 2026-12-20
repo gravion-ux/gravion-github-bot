@@ -61,3 +61,12 @@ items, review coverage and repo health. Redelivery never duplicates it.
 - Duplicate-event guards on every posted comment and review.
 
 Built by Priyanshu Kumar Thakur.
+
+
+## v3.7 additions
+
+- `features.pathLabels` (default on): path-based PR labels, existing labels only.
+- `features.reviewerSuggestions` (default off): CODEOWNERS reviewer suggestions + idempotent review requests.
+- Stale PR nudges target requested reviewers when a PR is waiting on review; drafts never nudge.
+- Type risks: literal arguments contradicting declared parameter types, import-evidence gated.
+- Setup helpers: `gravion init` and `gravion doctor`.

@@ -34,6 +34,8 @@ const DEFAULT_CONFIG = Object.freeze({
     customRules: true,
     repoIndex: true,
     weeklyDigest: false,
+    pathLabels: true,
+    reviewerSuggestions: false,
   }),
   dryRun: false,
   limits: Object.freeze({
