@@ -82,6 +82,10 @@ and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing le
         <input type="checkbox" data-feature="suggestedFixes" checked>
         <span>One-click suggested fixes on findings</span>
       </label>
+      <label class="row">
+        <input type="checkbox" data-feature="customRules" checked>
+        <span>Custom review rules from .gravion.json</span>
+      </label>
       <label class="row"><input type="checkbox" id="dryRun"><span>Dry run (report intended comments, post nothing)</span></label>
       <label class="row"><input type="checkbox" id="ai"><span>Include optional AI inputs in the workflow</span></label>
 </fieldset>
@@ -126,7 +130,7 @@ and the workflow into <code>.github/workflows/gravion-bot.yml</code>. Nothing le
 <pre id="workflowOut"></pre>
 <button id="copyWorkflow" type="button">Copy workflow</button>
 <script>
-const DEFAULTS = {"version":1,"features":{"welcomes":true,"labels":true,"staleReminders":true,"aiIssueTriage":true,"aiPullRequestReview":true,"ciDiagnosis":true,"securityScan":true,"commands":true,"dependencySummaries":true,"mergeConflictNotices":true,"repoHealth":false,"duplicateIssueHints":true,"discussions":true,"reviewCoverage":false,"repoContext":true,"suggestedFixes":true},"limits":{"staleDays":21,"maxStaleRemindersPerSweep":3,"maxSweepItems":20,"maxReviewFiles":30,"maxDiffChars":28000,"maxInlineFindings":8,"maxCommentsPerRun":10},"review":{"minimumConfidence":0.78,"verifyFindings":true,"includeLowSeverity":false,"profile":"balanced"},"dryRun":false};
+const DEFAULTS = {"version":1,"features":{"welcomes":true,"labels":true,"staleReminders":true,"aiIssueTriage":true,"aiPullRequestReview":true,"ciDiagnosis":true,"securityScan":true,"commands":true,"dependencySummaries":true,"mergeConflictNotices":true,"repoHealth":false,"duplicateIssueHints":true,"discussions":true,"reviewCoverage":false,"repoContext":true,"suggestedFixes":true,"customRules":true},"limits":{"staleDays":21,"maxStaleRemindersPerSweep":3,"maxSweepItems":20,"maxReviewFiles":30,"maxDiffChars":28000,"maxInlineFindings":8,"maxCommentsPerRun":10},"review":{"minimumConfidence":0.78,"verifyFindings":true,"includeLowSeverity":false,"profile":"balanced","customRules":[]},"dryRun":false};
 function collect() {
   const config = JSON.parse(JSON.stringify(DEFAULTS));
   document.querySelectorAll('[data-feature]').forEach((el) => { config.features[el.dataset.feature] = el.checked; });

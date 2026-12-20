@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.3.0 — 2026-12-20
+
+- Bounded repo index (symbols, import graph, callers) with transitive
+  blast-radius reporting in the local CLI review.
+- Custom review rules from `.gravion.json` (`review.customRules`), validated
+  with ReDoS-shape rejection and bounded counts; wired into PR review scan
+  and the local CLI (`features.customRules`).
+- Editor extension skeleton in editors/vscode: runs the local CLI on the
+  working-tree diff, findings as diagnostics; mapping unit-tested.
+- Live provider smoke test verified against a real provider endpoint.
+
 ## v3.2.0 — 2026-12-20
 
 - Repo-context review: imports, defined symbols, callers via code search and

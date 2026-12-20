@@ -12,6 +12,9 @@ const { assessRisk, buildDiffContext } = require('./review');
 const { fileContext, findLocalCallers } = require('./context');
 const { suggestFix } = require('./fixes');
 const { isSafeRepoPath } = require('./security');
+const { buildIndex, blastRadius } = require('./repo-index');
+const { compileCustomRules, applyCustomRules } = require('./custom-rules');
+const { mergeConfig } = require('./config');
 
 const VERSION = require('../package.json').version;
 const SEVERITY_RANK = { low: 1, medium: 2, high: 3, critical: 4 };
@@ -61,7 +64,7 @@ function readLocalContents(root, maxFiles = 400, maxBytes = 200000) {
   return contents;
 }
 
-function reviewDiff(diffText, { root = process.cwd(), contents = null } = {}) {
+function reviewDiff(diffText, { root = process.cwd(), contents = null, config = null } = {}) {
   const files = parseUnifiedDiff(diffText);
   const additions = files.reduce((n, f) => n + (f.patch.match(/^\+[^+]/gm) || []).length, 0);
   const deletions = files.reduce((n, f) => n + (f.patch.match(/^-[^-]/gm) || []).length, 0);
@@ -69,7 +72,13 @@ function reviewDiff(diffText, { root = process.cwd(), contents = null } = {}) {
   const scan = scanFiles(files, { maxFindings: 50 });
   const { addedTexts, coverage } = buildDiffContext(files, 100000);
   const local = contents || readLocalContents(root);
-  const findings = scan.findings.map((f) => {
+  const cfg = config || loadLocalConfig(root);
+  let customFindings = [];
+  if (cfg.features.customRules !== false && cfg.review.customRules?.length) {
+    const { rules } = compileCustomRules(cfg.review.customRules);
+    customFindings = applyCustomRules(files, rules, { maxFindings: 50 }).findings;
+  }
+  const findings = [...scan.findings, ...customFindings].map((f) => {
     const lineText = addedTexts.get(f.path)?.get(f.line) || '';
     const fix = suggestFix(lineText, f.rule);
     return { ...f, ...(fix ? { suggestedFix: fix.replacement } : {}) };
@@ -83,8 +92,17 @@ function reviewDiff(diffText, { root = process.cwd(), contents = null } = {}) {
     }
     return { ...ctx, callers };
   }).filter((c) => c.imports.length || c.symbols.length);
+  const index = buildIndex(local);
+  const blast = blastRadius(index, files.map((f) => f.filename));
   return { version: VERSION, files: files.length, additions, deletions, risk, coverage,
-    scanScore: scan.score, findings, context };
+    scanScore: scan.score, findings, context,
+    index: index.stats, blastRadius: blast };
+}
+
+function loadLocalConfig(root) {
+  try {
+    return mergeConfig(JSON.parse(fs.readFileSync(path.join(root, '.gravion.json'), 'utf8')));
+  } catch { return mergeConfig(); }
 }
 
 function renderText(result) {
@@ -104,6 +122,10 @@ function renderText(result) {
     if (ctx.imports.length || callerText) {
       lines.push('', `Context ${ctx.path}: imports [${ctx.imports.join(', ')}]${callerText ? ` · ${callerText}` : ''}`);
     }
+  }
+  if (result.blastRadius?.length) {
+    lines.push('', `Blast radius: ${result.blastRadius.length} dependent file(s) may be affected: ` +
+      result.blastRadius.slice(0, 10).map((b) => `${b.path} (depth ${b.depth})`).join(', '));
   }
   lines.push('', 'Local deterministic review only. It does not approve or block anything; verify findings yourself.');
   return lines.join('\n');
@@ -146,4 +168,4 @@ function main(argv = process.argv.slice(2), io = {}) {
   return result.findings.some((f) => SEVERITY_RANK[f.severity] >= threshold) ? 1 : 0;
 }
 
-module.exports = { parseUnifiedDiff, readLocalContents, reviewDiff, renderText, parseArgs, main, HELP };
+module.exports = { parseUnifiedDiff, readLocalContents, reviewDiff, renderText, parseArgs, main, HELP, loadLocalConfig };

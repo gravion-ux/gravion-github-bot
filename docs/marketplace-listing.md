@@ -35,7 +35,7 @@ the owner to accept the developer agreement and confirm the listing).
 
 1. Confirm `action.yml` name is unique on the Marketplace and branding
    renders (icon/color above).
-2. Draft a release (e.g. v3.2.0) and tick **Publish this Action to the
+2. Draft a release (e.g. v3.3.0) and tick **Publish this Action to the
    GitHub Marketplace** on the release form.
 3. Accept the Marketplace developer agreement if prompted.
 4. Pick categories above, add the short description, publish.

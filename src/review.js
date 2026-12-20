@@ -8,6 +8,7 @@ const { dedupeFindings, classifyFinding, scoreFinding, profile, isSecurityFindin
 const { validateFindingsResponse } = require('./providers');
 const { buildRepoContext } = require('./context');
 const { suggestionBlock } = require('./fixes');
+const { compileCustomRules, applyCustomRules } = require('./custom-rules');
 
 const REVIEW_MARKER = (sha) => `<!-- gravion-bot:ai-review:${sha} -->`;
 const SCAN_MARKER = (sha) => `<!-- gravion-bot:security-scan:${sha} -->`;
@@ -278,6 +279,15 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     const gravionShadow = shadowWanted ? recordGravionShadow({ core, pr, files: available }) : null;
     const risk = assessRisk(allFiles, pr.additions || 0, pr.deletions || 0);
     const scan = scanWanted ? scanFiles(allFiles, { maxFindings: config.limits.maxInlineFindings }) : { findings: [], totalFindings: 0, score: 0 };
+    if (config.features.customRules !== false && config.review.customRules?.length) {
+      const { rules, warnings } = compileCustomRules(config.review.customRules);
+      for (const w of warnings) core.warning?.(w);
+      const custom = applyCustomRules(allFiles, rules, { maxFindings: config.limits.maxInlineFindings });
+      scan.findings = [...scan.findings, ...custom.findings]
+        .sort((a, b) => b.weight - a.weight).slice(0, config.limits.maxInlineFindings);
+      scan.totalFindings += custom.totalFindings;
+      scan.score = Math.min(100, scan.score + custom.findings.reduce((n, f) => n + f.weight, 0));
+    }
     if (!aiWanted) {
       if (config.dryRun) return { status: 'dry-run', findings: scan.totalFindings, risk: risk.level, scanScore: scan.score, gravionShadow };
       await github.rest.pulls.createReview({

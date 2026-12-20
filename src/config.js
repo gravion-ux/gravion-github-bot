@@ -29,6 +29,7 @@ const DEFAULT_CONFIG = Object.freeze({
     reviewCoverage: false,
     repoContext: true,
     suggestedFixes: true,
+    customRules: true,
   }),
   dryRun: false,
   limits: Object.freeze({
@@ -45,6 +46,7 @@ const DEFAULT_CONFIG = Object.freeze({
     verifyFindings: true,
     includeLowSeverity: false,
     profile: 'balanced',
+    customRules: Object.freeze([]),
   }),
 });
 
@@ -68,6 +70,7 @@ function mergeConfig(input = {}) {
   if (typeof source.review?.verifyFindings === 'boolean') review.verifyFindings = source.review.verifyFindings;
   if (typeof source.review?.includeLowSeverity === 'boolean') review.includeLowSeverity = source.review.includeLowSeverity;
   if (['fast','balanced','deep','security'].includes(source.review?.profile)) review.profile = source.review.profile;
+  if (Array.isArray(source.review?.customRules)) review.customRules = source.review.customRules.slice(0, 50);
   const dryRun = typeof source.dryRun === 'boolean' ? source.dryRun : false;
   return { version: 1, features, limits, review, dryRun };
 }
@@ -94,6 +97,8 @@ function validateConfig(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, errors: ['config must be an object'], warnings };
   for (const key of Object.keys(input)) if (!['version','features','limits','review','dryRun'].includes(key)) warnings.push(`unknown key: ${key}`);
   if (input.review?.profile && !['fast','balanced','deep','security'].includes(input.review.profile)) errors.push('review.profile must be fast|balanced|deep|security');
+  if (input.review?.customRules != null && !Array.isArray(input.review.customRules)) errors.push('review.customRules must be an array');
+  if (Array.isArray(input.review?.customRules) && input.review.customRules.length > 50) warnings.push('review.customRules capped at 50');
   if (input.review?.minimumConfidence != null && (input.review.minimumConfidence < 0 || input.review.minimumConfidence > 1)) errors.push('review.minimumConfidence must be 0..1');
   for (const [k,v] of Object.entries(input.limits || {})) {
     if (!(k in LIMIT_CAPS)) warnings.push(`unknown limit: ${k}`);

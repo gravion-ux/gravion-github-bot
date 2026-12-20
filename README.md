@@ -1,4 +1,4 @@
-# Gravion Bot v3.2
+# Gravion Bot v3.3
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
@@ -7,7 +7,14 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-20%20%7C%2022%20%7C%2024-brightgreen.svg)](package.json)
 
-## What is new in v3.2
+## What is new in v3.3
+
+- **Repo index + blast radius:** the local CLI now indexes symbols, the import graph and callers across the repository (bounded) and reports which dependent files a change may affect, transitively — not just the changed file.
+- **Custom review rules:** define your own added-line rules in `.gravion.json` under `review.customRules` (id, pattern, severity, title, advice, optional path filter). Rules are validated hard — bounded count, ReDoS shapes rejected, invalid rules dropped with a warning. They run in PR review and in the local CLI; toggle `features.customRules`.
+- **Editor extension:** [`editors/vscode`](editors/vscode) runs the local CLI review on your working-tree diff and shows findings as editor diagnostics. Working skeleton, not yet on any marketplace.
+- Live provider smoke test passed against a real provider endpoint (review prompt in, schema-valid findings JSON out).
+
+## What was new in v3.2
 
 - **Repo-context review:** reviews now see each changed file's imports, defined symbols, known callers (code search) and recent commit history, so blast radius is judged, not just the diff. Bounded and best-effort; toggle `features.repoContext`.
 - **One-click suggested fixes:** where a deterministic rewrite exists (TLS verification back on, debug mode off, weak hash upgraded, `innerHTML` to `textContent`), findings carry a GitHub suggestion block a maintainer can apply in one click. Judgement calls never get a guessed fix; toggle `features.suggestedFixes`.
@@ -22,7 +29,7 @@ printf 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,2 @@\n const 
 ```
 
 ```text
-Gravion local review v3.2.0
+Gravion local review v3.3.0
 Files: 1 (+1/-0) · risk LOW (0/100) · scan score 15/100
 
 MEDIUM a.js:2 — Weak hash algorithm used
