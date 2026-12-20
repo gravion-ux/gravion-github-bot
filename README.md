@@ -1,10 +1,10 @@
-# Gravion Bot v3.0 (release candidate)
+# Gravion Bot v3.1
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
 [![CI](https://github.com/gravion-ux/gravionbot/actions/workflows/ci.yml/badge.svg)](https://github.com/gravion-ux/gravionbot/actions/workflows/ci.yml)
 
-## What is new in v3
+## What is new in v3.1
 
 - Security hardening: SSRF protection for provider URLs (private/metadata hosts blocked), prompt-injection detection and untrusted-content wrapping, expanded secret redaction (JWT, cloud/npm/PyPI/payment tokens, basic-auth URLs) and sensitive-path exclusions.
 - Review profiles (fast / balanced / deep / security), primary + verifier adjudication with optional third pass, confidence/severity scoring, confirmed vs potential-risk vs speculative vs style classification — speculative findings are never published as confirmed.
@@ -12,7 +12,8 @@
 - Provider infrastructure: exponential backoff with Retry-After, response-schema validation, safe fallback, token/cost accounting, provider health diagnostics.
 - GitHub API reliability: bounded pagination, idempotent-only retries, concurrency limits, duplicate-event guard, partial-failure recovery.
 - Structured redacted observability logs and metrics; dashboard repository overview.
-- 291 automated tests; CI matrix Node 20/22/24.
+- 296 automated tests; CI matrix Node 20/22/24.
+- Deterministic scan covers 18 rule classes (eval, shell/SQL building, XSS sinks, TLS, weak crypto, insecure randomness, wildcard CORS, hardcoded secrets, SSRF, path traversal, unsafe deserialization, unverified JWT, open redirect, XXE, timing-unsafe secret compare, prototype-pollution merge, debug mode) with a reproducible benchmark fixture (`npm run benchmark`).
 
 ## What makes it different
 

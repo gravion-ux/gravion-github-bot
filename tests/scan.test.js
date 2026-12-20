@@ -73,3 +73,33 @@ test('config defaults: securityScan on, dryRun off, comment cap clamped', () => 
   assert.equal(mergeConfig({ dryRun: true }).dryRun, true);
   assert.equal(mergeConfig({ features: { securityScan: false } }).features.securityScan, false);
 });
+
+test('scan covers traversal, deserialization, jwt, redirect, xxe, timing, merge, debug', () => {
+  const cases = [
+    ['fs.readFile(req.params.name, cb)', 'path-traversal-user-input'],
+    ['data = pickle.loads(blob)', 'insecure-deserialization'],
+    ['const claims = jwt.decode(token);', 'jwt-verification-skipped'],
+    ['res.redirect(req.query.next)', 'open-redirect-user-input'],
+    ['parser = etree.XMLParser()', 'xxe-parser'],
+    ['if (token === req.headers.token) ok();', 'timing-unsafe-secret-compare'],
+    ['Object.assign(config, req.body)', 'prototype-pollution-merge'],
+    ['const opts = { debug: true };', 'debug-mode-enabled'],
+  ];
+  for (const [code, rule] of cases) {
+    const r = scanFiles([file('src/a.js', [code])]);
+    assert.ok(r.findings.some((f) => f.rule === rule), `${rule} for ${code}`);
+  }
+});
+
+test('scan new rules stay quiet on safe counterparts', () => {
+  const safe = [
+    'res.redirect("/dashboard")',
+    'const claims = jwt.verify(token, key);',
+    'data = yaml.load(text, Loader=yaml.SafeLoader)',
+    'parser = etree.XMLParser(resolve_entities=False)',
+  ];
+  for (const code of safe) {
+    const r = scanFiles([file('src/a.js', [code])]);
+    assert.equal(r.findings.length, 0, code);
+  }
+});
