@@ -24,6 +24,8 @@ const FEATURE_LABELS = Object.freeze({
   repoContext: 'Repo-context review (imports, callers, history)',
   suggestedFixes: 'One-click suggested fixes on findings',
   customRules: 'Custom review rules from .gravion.json',
+  repoIndex: 'Full repo index + blast radius on PR reviews',
+  weeklyDigest: 'Weekly maintainer digest issue (one per week)',
 });
 
 const DEFAULT_SCHEDULE = '17,47 * * * *';

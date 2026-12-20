@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.4.0 — 2026-12-20
+
+- Full repo index on the PR review path (bounded tree/contents fetch,
+  blast radius + callers, `features.repoIndex`).
+- Scan expanded 18 → 26 rule classes with false-positive guards and
+  inline `gravion-ignore` suppression; benchmark fixture 50 cases,
+  precision/recall 1.0 on the fixture.
+- Weekly maintainer digest issue (`features.weeklyDigest`, idempotent).
+- CLI SARIF output (`--format sarif`).
+- Security: numeric-IP SSRF forms blocked, wider secret redaction,
+  Windows drive paths rejected.
+- Guide, FAQ and comparison docs.
+
 ## v3.3.0 — 2026-12-20
 
 - Bounded repo index (symbols, import graph, callers) with transitive

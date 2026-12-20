@@ -24,7 +24,7 @@ the owner to accept the developer agreement and confirm the listing).
 - Repo-context awareness: imports, defined symbols, callers and recent
   history inform blast-radius judgement.
 - One-click suggested fixes for deterministic issues.
-- Deterministic 18-class security scan that works with no provider key.
+- Deterministic 26-class security scan that works with no provider key.
 - Community automation: welcomes, size labels, duplicate hints, stale
   reminders, Discussions welcome, slash commands.
 - Least-privilege permissions, pinned actions, secret redaction,
@@ -35,7 +35,7 @@ the owner to accept the developer agreement and confirm the listing).
 
 1. Confirm `action.yml` name is unique on the Marketplace and branding
    renders (icon/color above).
-2. Draft a release (e.g. v3.3.0) and tick **Publish this Action to the
+2. Draft a release (e.g. v3.4.0) and tick **Publish this Action to the
    GitHub Marketplace** on the release form.
 3. Accept the Marketplace developer agreement if prompted.
 4. Pick categories above, add the short description, publish.

@@ -1,4 +1,4 @@
-# Gravion Bot v3.3
+# Gravion Bot v3.4
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
@@ -7,7 +7,17 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-20%20%7C%2022%20%7C%2024-brightgreen.svg)](package.json)
 
-## What is new in v3.3
+## What is new in v3.4
+
+- **Full repo index on PR reviews:** hosted reviews now build the bounded symbol/import index from the GitHub API (tree + contents, hard budgets, sensitive paths never fetched) and report blast radius plus true callers — not just code-search hits. Toggle `features.repoIndex`; any failure degrades to context-only review.
+- **Scan 18 → 26 rule classes** (VM execution, shell:true spawns, Python shell/SQL f-strings, deprecated ciphers, insecure cookie flags, user-path file writes, ReDoS shapes) with false-positive guards for mitigated lines and explicit inline suppression: `// gravion-ignore:<rule-id>`.
+- **Benchmark fixture 26 → 50 cases** (26 risky, 24 safe counterparts): precision 1.0, recall 1.0 on the fixture (`npm run benchmark`).
+- **Weekly maintainer digest:** one idempotent digest issue per ISO week — health score, stale items, review coverage (`features.weeklyDigest`, off by default).
+- **SARIF output:** `gravion review --format sarif` for code-scanning dashboards.
+- **Security:** numeric-IP SSRF disguises blocked, more token shapes redacted, Windows drive paths rejected as repo paths.
+- Docs: [guide](docs/guide.md), [FAQ](docs/faq.md), [comparison](docs/comparison.md).
+
+## What was new in v3.3
 
 - **Repo index + blast radius:** the local CLI now indexes symbols, the import graph and callers across the repository (bounded) and reports which dependent files a change may affect, transitively — not just the changed file.
 - **Custom review rules:** define your own added-line rules in `.gravion.json` under `review.customRules` (id, pattern, severity, title, advice, optional path filter). Rules are validated hard — bounded count, ReDoS shapes rejected, invalid rules dropped with a warning. They run in PR review and in the local CLI; toggle `features.customRules`.
@@ -29,7 +39,7 @@ printf 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,2 @@\n const 
 ```
 
 ```text
-Gravion local review v3.3.0
+Gravion local review v3.4.0
 Files: 1 (+1/-0) · risk LOW (0/100) · scan score 15/100
 
 MEDIUM a.js:2 — Weak hash algorithm used
@@ -46,7 +56,7 @@ MEDIUM a.js:2 — Weak hash algorithm used
 - GitHub API reliability: bounded pagination, idempotent-only retries, concurrency limits, duplicate-event guard, partial-failure recovery.
 - Structured redacted observability logs and metrics; dashboard repository overview.
 - 296 automated tests at v3.1; CI matrix Node 20/22/24.
-- Deterministic scan covers 18 rule classes (eval, shell/SQL building, XSS sinks, TLS, weak crypto, insecure randomness, wildcard CORS, hardcoded secrets, SSRF, path traversal, unsafe deserialization, unverified JWT, open redirect, XXE, timing-unsafe secret compare, prototype-pollution merge, debug mode) with a reproducible benchmark fixture (`npm run benchmark`).
+- Deterministic scan covers 26 rule classes (eval, shell/SQL building, XSS sinks, TLS, weak crypto, insecure randomness, wildcard CORS, hardcoded secrets, SSRF, path traversal, unsafe deserialization, unverified JWT, open redirect, XXE, timing-unsafe secret compare, prototype-pollution merge, debug mode) with a reproducible benchmark fixture (`npm run benchmark`).
 
 ## What makes it different
 

@@ -79,6 +79,38 @@ const RULES = [
     pattern: /\b(debug|DEBUG)\s*[:=]\s*(true|True|1)\b/,
     title: 'Debug mode enabled in code',
     advice: 'Drive debug mode from environment configuration and keep it off in production.' },
+  { id: 'vm-code-execution', severity: 'high', weight: 25,
+    pattern: /\b(vm\.runIn(ThisContext|NewContext|Context)|runInNewContext)\s*\(/,
+    title: 'Code executed in a VM context',
+    advice: 'VM contexts are not a security boundary for untrusted code; use a real sandbox or a parser.' },
+  { id: 'shell-true-spawn', severity: 'high', weight: 25,
+    pattern: /\b(spawn|spawnSync|execFile|execFileSync)\s*\([^)]*shell\s*:\s*true/,
+    title: 'Child process spawned with shell enabled',
+    advice: 'Drop shell:true and pass an argument array so values cannot become shell syntax.' },
+  { id: 'os-system-call', severity: 'high', weight: 25,
+    pattern: /\b(os\.system|commands\.getoutput|subprocess\.(call|Popen|run)\s*\([^)]*shell\s*=\s*True)\b/,
+    title: 'Shell command execution (Python)',
+    advice: 'Use subprocess with an argument list and shell=False; validate every value.' },
+  { id: 'sql-fstring', severity: 'high', weight: 25,
+    pattern: /\b(execute|executemany|raw)\s*\(\s*f['"][^'"]*(SELECT|INSERT|UPDATE|DELETE)/i,
+    title: 'SQL built with an f-string',
+    advice: 'Use bound parameters (%s placeholders with a params tuple), never f-string SQL.' },
+  { id: 'deprecated-cipher', severity: 'medium', weight: 15,
+    pattern: /\b(createCipher|createDecipher)\s*\(|\b(DES|RC4|ECB)\b[^;\n]*(cipher|encrypt|Cipher)/i,
+    title: 'Deprecated or weak cipher construction',
+    advice: 'Use createCipheriv with AES-GCM (or ChaCha20-Poly1305) and a random IV per message.' },
+  { id: 'insecure-cookie-flags', severity: 'medium', weight: 15,
+    pattern: /\b(httpOnly|secure)\s*:\s*false\b|set-cookie[^;\n]*\b(session|auth|token)\b(?![^;\n]*httponly)/i,
+    title: 'Session cookie without protective flags',
+    advice: 'Set httpOnly, secure and sameSite on session/auth cookies.' },
+  { id: 'fs-write-user-path', severity: 'high', weight: 25,
+    pattern: /\b(writeFile|writeFileSync|createWriteStream|appendFile)\s*\([^)]*(req\.|request\.|params|query|input|user)/,
+    title: 'File written to a user-controlled path',
+    advice: 'Resolve the destination inside an allowlisted directory and reject traversal outside it.' },
+  { id: 'redos-nested-quantifier', severity: 'medium', weight: 15,
+    pattern: /\/[^/\n]*\([^)]*[+*]\)[+*][^/\n]*\//,
+    title: 'Regex with nested quantifiers (ReDoS risk)',
+    advice: 'Rewrite the pattern without nested quantifiers and cap input length before matching.' },
 ];
 
 const TEST_PATH = /(^|\/)(tests?|__tests__|spec|fixtures?)(\/|\.|$)/i;
@@ -117,9 +149,12 @@ function scanFiles(files, { maxFindings = 10 } = {}) {
     const isTest = TEST_PATH.test(path);
     for (const { line, text } of addedLineTexts(file.patch)) {
       if (COMMENT_LINE.test(text)) continue;
+      const suppressed = suppressionFor(text);
       for (const rule of RULES) {
         if (isTest && rule.id !== 'secret-like-assignment') continue;
+        if (suppressed === 'all' || suppressed === rule.id) continue;
         if (!rule.pattern.test(text)) continue;
+        if (isFalsePositive(rule.id, text)) continue;
         const key = `${path}:${line}:${rule.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -132,4 +167,28 @@ function scanFiles(files, { maxFindings = 10 } = {}) {
   return { findings: findings.slice(0, maxFindings), totalFindings: findings.length, score };
 }
 
-module.exports = { RULES, addedLineTexts, scanFiles };
+// Inline suppression: `gravion-ignore` silences every rule on the line,
+// `gravion-ignore:<rule-id>` silences one. Suppression is explicit and
+// greppable, never silent configuration drift.
+function suppressionFor(text) {
+  const m = String(text || '').match(/gravion-ignore(?::([a-z0-9-]+))?\b/i);
+  if (!m) return null;
+  return m[1] ? m[1].toLowerCase() : 'all';
+}
+
+const PLACEHOLDER_SECRET = /(example|changeme|change-me|placeholder|your[-_]|xxxx|\.\.\.|<[^>]+>|process\.env|os\.environ|getenv|config\.|settings\.)/i;
+const SANITIZED = /(DOMPurify|sanitize|escapeHtml|encodeURIComponent|textContent)/;
+// Precision guards: patterns that look risky but carry their mitigation
+// on the same line are not findings.
+function isFalsePositive(ruleId, text) {
+  const t = String(text || '');
+  if (ruleId === 'secret-like-assignment' && PLACEHOLDER_SECRET.test(t)) return true;
+  if (ruleId === 'xss-sink' && SANITIZED.test(t)) return true;
+  if (ruleId === 'sql-string-building' && /\?|%s|:\w+/.test(t) && !/(\+|\$\{|format\()/.test(t)) return true;
+  if (ruleId === 'dynamic-code-eval' && /JSON\.parse/.test(t)) return true;
+  if (ruleId === 'debug-mode-enabled' && /(process\.env|NODE_ENV|environ|getenv)/.test(t)) return true;
+  if (ruleId === 'insecure-randomness' && /(randomUUID|randomBytes|getRandomValues)/.test(t)) return true;
+  return false;
+}
+
+module.exports = { RULES, addedLineTexts, scanFiles, suppressionFor, isFalsePositive };

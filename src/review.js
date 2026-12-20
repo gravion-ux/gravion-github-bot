@@ -9,6 +9,7 @@ const { validateFindingsResponse } = require('./providers');
 const { buildRepoContext } = require('./context');
 const { suggestionBlock } = require('./fixes');
 const { compileCustomRules, applyCustomRules } = require('./custom-rules');
+const { buildPrIndex } = require('./pr-index');
 
 const REVIEW_MARKER = (sha) => `<!-- gravion-bot:ai-review:${sha} -->`;
 const SCAN_MARKER = (sha) => `<!-- gravion-bot:security-scan:${sha} -->`;
@@ -303,6 +304,32 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
     const repoContext = (aiWanted && !localWanted && config.features.repoContext !== false)
       ? await buildRepoContext({ github, owner, repo, files: available, core }).catch(() => [])
       : [];
+    // Full repo index on the PR path: bounded tree + contents fetch gives
+    // blast radius and true callers, not just code-search hits. Failure
+    // degrades to context-only review.
+    let prIndex = null;
+    if (aiWanted && !localWanted && config.features.repoIndex !== false) {
+      prIndex = await buildPrIndex({ github, owner, repo, ref: pr.head.sha,
+        changedPaths: available.map((f) => f.path),
+        symbols: repoContext.flatMap((c) => c.symbols || []), core }).catch(() => null);
+      if (prIndex) {
+        for (const ctx of repoContext) {
+          ctx.blastRadius = prIndex.blastRadius.slice(0, 20);
+          for (const symbol of ctx.symbols || []) {
+            if (prIndex.callersBySymbol[symbol]) {
+              ctx.callers = ctx.callers || {};
+              ctx.callers[symbol] = [...new Set([...(ctx.callers[symbol] || []),
+                ...prIndex.callersBySymbol[symbol]])].slice(0, 8);
+            }
+          }
+        }
+        if (prIndex.blastRadius.length >= 10) {
+          risk.reasons.push(`${prIndex.blastRadius.length} dependent files in blast radius`);
+          risk.score = Math.min(100, risk.score + 10);
+          risk.level = risk.score >= 60 ? 'high' : risk.score >= 30 ? 'medium' : 'low';
+        }
+      }
+    }
     let analysis; let usage = null;
     if (localWanted) {
       analysis = gravionLocal.analyzeAddedLines(available);
@@ -387,7 +414,8 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
       owner, repo, pull_number: pr.number, commit_id: pr.head.sha, event: 'COMMENT', body, comments,
     });
     core.info(JSON.stringify({ event: 'ai_review_published', pr: pr.number, risk: risk.level, findings: findings.length, files: available.length }));
-    return { status: 'published', findings: findings.length, risk: risk.level, coverage, usage, gravionShadow };
+    return { status: 'published', findings: findings.length, risk: risk.level, coverage, usage, gravionShadow,
+      index: prIndex ? prIndex.stats : null, blastRadius: prIndex ? prIndex.blastRadius.length : 0 };
   } catch (error) {
     core.warning?.(`AI PR review skipped safely: ${String(error.message || error).slice(0, 220)}`);
     return { status: 'failed-safely' };

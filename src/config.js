@@ -30,6 +30,8 @@ const DEFAULT_CONFIG = Object.freeze({
     repoContext: true,
     suggestedFixes: true,
     customRules: true,
+    repoIndex: true,
+    weeklyDigest: false,
   }),
   dryRun: false,
   limits: Object.freeze({

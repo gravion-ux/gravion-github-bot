@@ -24,6 +24,14 @@ function redactSecrets(value) {
     [/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g, '[REDACTED STRIPE KEY]'],
     [/\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, '[REDACTED SENDGRID KEY]'],
     [/(https?:\/\/)[^\s:@/]+:[^\s@/]+@/g, '$1[REDACTED]@'],
+    [/\bgsk_[A-Za-z0-9]{20,}\b/g, '[REDACTED API KEY]'],
+    [/\bxai-[A-Za-z0-9]{20,}\b/g, '[REDACTED API KEY]'],
+    [/\bhf_[A-Za-z0-9]{20,}\b/g, '[REDACTED API KEY]'],
+    [/\bglpat-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED GITLAB TOKEN]'],
+    [/\bdop_v1_[a-f0-9]{32,}\b/g, '[REDACTED API TOKEN]'],
+    [/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED AWS KEY]'],
+    [/\bAIza[0-9A-Za-z_-]{35}\b/g, '[REDACTED GOOGLE KEY]'],
+    [/(\b(?:postgres|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/)[^\s:@/]+:[^\s@/]+@/g, '$1[REDACTED]@'],
   ];
   for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement);
   return text;
@@ -51,7 +59,7 @@ function safeCommentText(value, maxChars = 1200) {
 }
 function isSafeRepoPath(path) {
   const value = String(path || '');
-  return value.length > 0 && value.length <= 512 && !value.startsWith('/') &&
+  return value.length > 0 && value.length <= 512 && !value.startsWith('/') && !/^[a-zA-Z]:/.test(value) &&
     !value.includes('\\') && !value.split('/').includes('..') &&
     !/[\u0000-\u001f\u007f]/.test(value);
 }
@@ -63,6 +71,18 @@ function isPrivateHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
   if (['localhost', 'metadata.google.internal', 'instance-data'].includes(h)) return true;
   if (h.endsWith('.local') || h.endsWith('.internal')) return true;
+  // Decimal / hex single-integer IP forms (2130706433, 0x7f000001) are
+  // loopback in disguise; URL parsers may or may not normalise them.
+  if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/.test(h)) {
+    const n = /^0x/.test(h) ? parseInt(h, 16) : Number(h);
+    if (Number.isFinite(n) && n >= 0 && n <= 0xffffffff) {
+      const a = Math.floor(n / 16777216) % 256;
+      const b = Math.floor(n / 65536) % 256;
+      return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) || (a === 169 && b === 254);
+    }
+    return true;
+  }
   const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (m) { const [a, b] = [Number(m[1]), Number(m[2])];
     return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) ||

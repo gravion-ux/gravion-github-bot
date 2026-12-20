@@ -10,6 +10,7 @@ const { safeCommentText } = require('./security');
 const { dependencySummary, mergeConflictNotice, discussionWelcome, DISCUSSION_MARKER, staleDecision, duplicateCandidates } = require('./automation');
 const { createLogger } = require('./observability');
 const { retrySafe } = require('./github-api');
+const { buildDigest, DIGEST_MARKER } = require('./digest');
 
 const OWNER = 'gravion-ux';
 const MARKERS = {
@@ -263,7 +264,28 @@ async function sweep({ github, context, core }, config, allowOwner) {
       core.warning?.(`Stale reminder sweep was skipped: ${String(error.message || error).slice(0, 160)}`);
     }
   }
-  core.info(JSON.stringify({ event: 'sweep_complete', greeted, staleReminders: nudged }));
+  let digest = null;
+  if (config.features.weeklyDigest) {
+    try {
+      const open = await github.paginate(github.rest.issues.listForRepo,
+        { owner, repo, state: 'open', per_page: 100 });
+      const items = (open || []).slice(0, 100);
+      const built = buildDigest({ issues: items.filter((i) => !i.pull_request),
+        prs: items.filter((i) => i.pull_request), staleDays: config.limits.staleDays });
+      const marker = DIGEST_MARKER(built.week);
+      const existing = items.find((i) => String(i.body || '').includes(marker));
+      if (existing) digest = 'already-posted';
+      else if (config.dryRun) digest = 'dry-run';
+      else {
+        await github.rest.issues.create({ owner, repo, title: built.title, body: built.body });
+        digest = 'posted';
+      }
+    } catch (error) {
+      core.warning?.(`Weekly digest skipped: ${String(error.message || error).slice(0, 160)}`);
+      digest = 'failed-safely';
+    }
+  }
+  core.info(JSON.stringify({ event: 'sweep_complete', greeted, staleReminders: nudged, digest }));
   return 'sweep';
 }
 

@@ -99,6 +99,24 @@ function reviewDiff(diffText, { root = process.cwd(), contents = null, config = 
     index: index.stats, blastRadius: blast };
 }
 
+function renderSarif(result) {
+  const rules = [...new Map(result.findings.map((f) => [f.rule || 'finding', f])).entries()]
+    .map(([id, f]) => ({ id, name: id, shortDescription: { text: f.title },
+      fullDescription: { text: f.advice || f.title },
+      defaultConfiguration: { level: f.severity === 'critical' || f.severity === 'high' ? 'error'
+        : f.severity === 'medium' ? 'warning' : 'note' } }));
+  return JSON.stringify({ version: '2.1.0',
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    runs: [{ tool: { driver: { name: 'Gravion Bot', version: result.version,
+        informationUri: 'https://github.com/gravion-ux/gravionbot', rules } },
+      results: result.findings.map((f) => ({ ruleId: f.rule || 'finding',
+        level: f.severity === 'critical' || f.severity === 'high' ? 'error'
+          : f.severity === 'medium' ? 'warning' : 'note',
+        message: { text: `${f.title}. ${f.advice || ''}`.trim() },
+        locations: [{ physicalLocation: { artifactLocation: { uri: f.path },
+          region: { startLine: f.line } } }] })) }] }, null, 2);
+}
+
 function loadLocalConfig(root) {
   try {
     return mergeConfig(JSON.parse(fs.readFileSync(path.join(root, '.gravion.json'), 'utf8')));
@@ -134,7 +152,7 @@ function renderText(result) {
 const HELP = `Gravion Bot CLI v${VERSION} — local diff review, no GitHub or network needed.
 
 Usage:
-  gravion review [--diff <file>] [--format text|json] [--fail-on low|medium|high|critical]
+  gravion review [--diff <file>] [--format text|json|sarif] [--fail-on low|medium|high|critical]
   gravion scan   (alias for review)
   gravion version
 
@@ -163,9 +181,10 @@ function main(argv = process.argv.slice(2), io = {}) {
   if (!SEVERITY_RANK[args.failOn]) { out(`Unknown --fail-on value: ${args.failOn}`); return 2; }
   const diffText = args.diff ? fs.readFileSync(args.diff, 'utf8') : fs.readFileSync(0, 'utf8');
   const result = reviewDiff(diffText, { root: io.root || process.cwd() });
-  out(args.format === 'json' ? JSON.stringify(result, null, 2) : renderText(result));
+  out(args.format === 'json' ? JSON.stringify(result, null, 2)
+    : args.format === 'sarif' ? renderSarif(result) : renderText(result));
   const threshold = SEVERITY_RANK[args.failOn];
   return result.findings.some((f) => SEVERITY_RANK[f.severity] >= threshold) ? 1 : 0;
 }
 
-module.exports = { parseUnifiedDiff, readLocalContents, reviewDiff, renderText, parseArgs, main, HELP, loadLocalConfig };
+module.exports = { parseUnifiedDiff, readLocalContents, reviewDiff, renderText, renderSarif, parseArgs, main, HELP, loadLocalConfig };
