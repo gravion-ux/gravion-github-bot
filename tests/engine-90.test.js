@@ -127,3 +127,10 @@ test('SARIF output is valid 2.1.0 shape with locations', () => {
   assert.equal(sarif.runs[0].results[0].ruleId, 'dynamic-code-eval');
   assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.region.startLine, 1);
 });
+
+test('digest and health slash commands are recognised', () => {
+  const { parseCommand, COMMANDS } = require('../src/commands');
+  assert.ok(COMMANDS.includes('digest') && COMMANDS.includes('health'));
+  assert.equal(parseCommand('/gravion digest').name, 'digest');
+  assert.equal(parseCommand('/gravion health').name, 'health');
+});

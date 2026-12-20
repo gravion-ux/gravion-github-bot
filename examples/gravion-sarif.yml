@@ -1,0 +1,22 @@
+# Gravion Bot SARIF upload for code-scanning dashboards.
+name: Gravion SARIF
+on: [pull_request]
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  sarif:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Gravion review to SARIF
+        run: |
+          git diff "origin/${{ github.base_ref }}...HEAD" | npx --yes gravionbot review --format sarif --fail-on critical > gravion.sarif || true
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: gravion.sarif

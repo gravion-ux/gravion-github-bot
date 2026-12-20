@@ -7,8 +7,10 @@
 
 const { scanFiles } = require('./scan');
 const { safeCommentText } = require('./security');
+const { buildDigest } = require('./digest');
+const { repoHealth } = require('./automation');
 
-const COMMANDS = Object.freeze(['scan', 'sweep', 'summary', 'stale', 'help']);
+const COMMANDS = Object.freeze(['scan', 'sweep', 'summary', 'stale', 'digest', 'health', 'help']);
 const ALLOWED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const COMMAND_MARKER = (name, key) => `<!-- gravion-bot:command:${name}:${key} -->`;
 
@@ -43,6 +45,8 @@ function helpBody(repo) {
     '- `/gravion sweep` — run the welcome / label / stale-reminder sweep now',
     '- `/gravion summary` — open issue and pull request counts, including stale items',
     '- `/gravion stale` — list the stalest open items',
+    '- `/gravion digest` — weekly digest summary, posted here on demand',
+    '- `/gravion health` — repository health score and its inputs',
     '- `/gravion help` — this list',
     '',
     `— Gravion Bot, an automated helper for ${repo}`,
@@ -179,6 +183,28 @@ async function handleCommand({ github, context, core = { info() {}, warning() {}
     };
     await post(issue.number, COMMAND_MARKER('summary', stats.bucket), summaryBody(stats, repoName));
     return 'command-summary';
+  }
+
+  if (parsed.name === 'digest') {
+    const built = buildDigest({ issues: open.filter((i) => !i.pull_request),
+      prs: open.filter((i) => i.pull_request), now, staleDays });
+    await post(issue.number, COMMAND_MARKER('digest', built.week), built.body);
+    return 'command-digest';
+  }
+
+  if (parsed.name === 'health') {
+    const health = repoHealth({ openIssues: open.filter((i) => !i.pull_request).length,
+      openPrs: open.filter((i) => i.pull_request).length, staleItems: staleItems.length });
+    await post(issue.number, COMMAND_MARKER('health', bucketOf(now)), [
+      COMMAND_MARKER('health', bucketOf(now)),
+      '## Gravion repository health',
+      '',
+      `Score: **${health.score}/100 (${health.grade})** — open issues ${open.filter((i) => !i.pull_request).length}, ` +
+        `open PRs ${open.filter((i) => i.pull_request).length}, stale ${staleItems.length}.`,
+      '',
+      `— Gravion Bot, an automated helper for ${repoName}`,
+    ].join('\n'));
+    return 'command-health';
   }
 
   if (parsed.name === 'stale') {
