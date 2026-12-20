@@ -12,8 +12,9 @@ const { assessRisk, buildDiffContext, sortFindings, severityCounts, overflowSumm
 const { fileContext, findLocalCallers } = require('./context');
 const { suggestFix } = require('./fixes');
 const { isSafeRepoPath } = require('./security');
-const { buildIndex, blastRadius } = require('./repo-index');
+const { buildIndex, blastRadius, signatureContext } = require('./repo-index');
 const { compileCustomRules, applyCustomRules } = require('./custom-rules');
+const { extractSignatures } = require('./signatures');
 const { mergeConfig } = require('./config');
 
 const VERSION = require('../package.json').version;
@@ -103,7 +104,29 @@ function reviewDiff(diffText, { root = process.cwd(), contents = null, config = 
     overflowCount: Math.max(0, totalFindings - findings.length),
     overflowBySeverity: severityCounts(merged.slice(cap)),
     skipped, context,
-    index: index.stats, blastRadius: blast };
+    index: index.stats, blastRadius: blast,
+    signatures: (() => {
+      const fromIndex = signatureContext(index, context.flatMap((c) => c.symbols || []));
+      const known = new Set(fromIndex.map((e) => e.symbol));
+      // Changed file may not be in the local tree yet (diff-only review):
+      // signatures from the added lines themselves still count.
+      for (const file of files) {
+        const added = (file.patch || '').split('\n')
+          .filter((l) => l.startsWith('+') && !l.startsWith('+++'))
+          .map((l) => l.slice(1)).join('\n');
+        for (const sig of extractSignatures(added)) {
+          if (known.has(sig.name)) continue;
+          known.add(sig.name);
+          fromIndex.push({ symbol: sig.name,
+            definitions: [{ path: file.filename, line: sig.line,
+              signature: sig.signature, returnType: sig.returnType }],
+            callers: [...(index.callEdges?.get(sig.name) || [])].slice(0, 8),
+            arityRisks: [] });
+        }
+      }
+      return fromIndex.slice(0, 12);
+    })(),
+    arityRisks: index.arityRisks.slice(0, 20) };
 }
 
 function renderSarif(result) {
@@ -155,6 +178,15 @@ function renderText(result) {
     lines.push('', `Skipped files (${result.skipped.length}): ` +
       result.skipped.slice(0, 20).map((x) => `${x.path} (${x.reason})`).join(', ') +
       (result.skipped.length > 20 ? `, …and ${result.skipped.length - 20} more` : ''));
+  }
+  for (const entry of result.signatures || []) {
+    lines.push('', `Signature ${entry.definitions[0]?.signature || entry.symbol}` +
+      ` defined in ${entry.definitions[0]?.path}:${entry.definitions[0]?.line}` +
+      (entry.callers.length ? ` · callers: ${entry.callers.join(', ')}` : ''));
+  }
+  for (const risk of result.arityRisks || []) {
+    lines.push('', `Arity risk ${risk.path}:${risk.line} — ${risk.reason} ` +
+      `(defined in ${risk.definedIn}:${risk.definedLine})`);
   }
   if (result.blastRadius?.length) {
     lines.push('', `Blast radius: ${result.blastRadius.length} dependent file(s) may be affected: ` +

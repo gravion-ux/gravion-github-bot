@@ -1,6 +1,6 @@
 {
   "name": "gravionbot",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": false,
   "description": "Configurable, safety-first GitHub community automation with optional AI triage and verified pull request reviews.",
   "license": "MIT",
@@ -9,9 +9,10 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node --check src/ai.js && node --check src/automation.js && node --check src/bot.js && node --check src/ci.js && node --check src/gravion-local.js && node --check src/commands.js && node --check src/config.js && node --check src/dashboard.js && node --check src/github-api.js && node --check src/observability.js && node --check src/providers.js && node --check src/review.js && node --check src/scan.js && node --check src/security.js && node --check src/triage.js && node --check src/verify.js && node --check src/cli.js && node --check src/context.js && node --check src/fixes.js && node --check src/repo-index.js && node --check src/custom-rules.js && node --check src/pr-index.js && node --check src/digest.js && node --check editors/vscode/extension.js && node --check editors/vscode/findings.js && node --check bin/gravion.js && npm test",
+    "check": "node --check src/ai.js && node --check src/automation.js && node --check src/bot.js && node --check src/ci.js && node --check src/gravion-local.js && node --check src/commands.js && node --check src/config.js && node --check src/dashboard.js && node --check src/github-api.js && node --check src/observability.js && node --check src/providers.js && node --check src/review.js && node --check src/scan.js && node --check src/security.js && node --check src/triage.js && node --check src/verify.js && node --check src/cli.js && node --check src/context.js && node --check src/fixes.js && node --check src/repo-index.js && node --check src/custom-rules.js && node --check src/pr-index.js && node --check src/digest.js && node --check src/signatures.js && node --check scripts/package-extension.js && node --check editors/vscode/extension.js && node --check editors/vscode/findings.js && node --check bin/gravion.js && npm test",
     "benchmark": "node scripts/benchmark.js",
-    "coverage": "node --experimental-test-coverage --test tests/*.test.js"
+    "coverage": "node --experimental-test-coverage --test tests/*.test.js",
+    "package:extension": "node scripts/package-extension.js"
   },
   "bin": {
     "gravion": "bin/gravion.js"

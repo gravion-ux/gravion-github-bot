@@ -26,7 +26,7 @@ const TRANSFORMS = [
     apply: (line) => line.replace(/\.innerHTML(\s*=)/, '.textContent$1') },
 ];
 
-function suggestFix(lineText, ruleId) {
+function suggestFix(lineText, ruleId = null) {
   if (typeof lineText !== 'string' || !lineText.trim()) return null;
   if (lineText.includes('```') || lineText.length > 400) return null;
   // Never echo a line that carries a secret-like value into a suggestion.
@@ -41,7 +41,7 @@ function suggestFix(lineText, ruleId) {
   return null;
 }
 
-function suggestionBlock(lineText, ruleId) {
+function suggestionBlock(lineText, ruleId = null) {
   const fix = suggestFix(lineText, ruleId);
   if (!fix) return '';
   return `\n\nOne-click fix:\n\n\`\`\`suggestion\n${fix.replacement}\n\`\`\``;

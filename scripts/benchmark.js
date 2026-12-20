@@ -56,6 +56,8 @@ const CASES = [
   ['if (crypto.timingSafeEqual(a, b)) ok();', null],
   ['Object.assign(config, defaults)', null],
   ['const opts = { verify: true };', null],
+  ['body: `Dependency update: x ${y}`', null],
+  ['pattern: /\\b(pickle\\.loads?)\\b/,', null],
 ];
 function patch(code) { return `@@ -1 +1 @@\n+${code}`; }
 let tp = 0, fp = 0, fn = 0, tn = 0;

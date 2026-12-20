@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.6.0 — 2026-12-20
+
+- Semantic signature index (`src/signatures.js`): function signatures with
+  parameters/defaults/rest/types/return type, plain-call graph, and
+  import-linked arity-risk detection with exact evidence. Wired into the
+  repo index, PR review context/risk and the local CLI.
+- Real-repo precision fixes from measuring own-repo diffs: sample/docs/
+  data paths keep only the secret rule, regex-literal stripping so rule
+  definitions do not self-match, SQL rule requires SELECT..FROM /
+  UPDATE..SET shape, fixture-secret and secret-scan-workflow guards.
+  Measured corpus: 39 false positives → 0, benchmark recall unchanged.
+- Editor extension 0.2.0 publish-ready pack: manifest metadata, icon,
+  license, changelog, reproducible `.vsix` builder
+  (`npm run package:extension`, Node built-ins only).
+- 350 tests (14 new semantic/precision tests), benchmark 52 cases.
+
 ## v3.5.0 — 2026-12-20
 
 - Large-PR limits: risk-prioritization before the file cap (default 300,

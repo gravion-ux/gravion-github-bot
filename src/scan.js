@@ -16,7 +16,7 @@ const RULES = [
     title: 'Shell command built by string concatenation',
     advice: 'Pass arguments as an array without a shell, and validate every value that reaches the command.' },
   { id: 'sql-string-building', severity: 'high', weight: 25,
-    pattern: /\b(SELECT|INSERT INTO|UPDATE|DELETE FROM)\b[^;]*(\+|\$\{|%\(|format\(|\.format)/i,
+    pattern: /\b(SELECT\b[^;]*\bFROM|INSERT INTO|UPDATE\s+\w+\s+SET|DELETE FROM)\b[^;]*(\+|\$\{|%\(|format\(|\.format)/i,
     title: 'SQL query built by string interpolation',
     advice: 'Use parameterised queries / bound parameters instead of building SQL text with values.' },
   { id: 'xss-sink', severity: 'medium', weight: 15,
@@ -114,6 +114,13 @@ const RULES = [
 ];
 
 const TEST_PATH = /(^|\/)(tests?|__tests__|spec|fixtures?)(\/|\.|$)/i;
+// Real-repo precision measurement (own repos, Dec 2026) showed every
+// false positive came from intentional sample code and prose: benchmark
+// fixtures, docs examples and data files. Those paths keep only the
+// secret rule, like tests.
+const SAMPLE_PATH = /(^|\/)(benchmarks?|examples?|samples?|demo)(\/|\.|$)|benchmark[^/]*\.(js|py)$/i;
+const DOCS_PATH = /\.(md|mdx|rst|txt)$/i;
+const DATA_PATH = /\.(json|ya?ml|toml|csv|lock)$/i;
 const COMMENT_LINE = /^\s*(\/\/|#|\*|\/\*|<!--)/;
 
 function addedLineTexts(patch) {
@@ -146,15 +153,21 @@ function scanFiles(files, { maxFindings = 10 } = {}) {
       }
       continue;
     }
-    const isTest = TEST_PATH.test(path);
+    const isTest = TEST_PATH.test(path) || SAMPLE_PATH.test(path) || DOCS_PATH.test(path) || DATA_PATH.test(path);
     for (const { line, text } of addedLineTexts(file.patch)) {
       if (COMMENT_LINE.test(text)) continue;
+      // Rule-definition metadata (id/title/advice lines) describes a
+      // pattern in prose; it is not the pattern being used.
+      if (/^\s*[{,]?\s*(id|title|advice|description)\s*:/.test(text)) continue;
+      const codeText = stripRegexLiterals(text);
       const suppressed = suppressionFor(text);
       for (const rule of RULES) {
         if (isTest && rule.id !== 'secret-like-assignment') continue;
         if (suppressed === 'all' || suppressed === rule.id) continue;
-        if (!rule.pattern.test(text)) continue;
-        if (isFalsePositive(rule.id, text)) continue;
+        // The ReDoS rule inspects the regex literal itself, so it runs
+        // on the original line; every other rule runs on stripped code.
+        if (!rule.pattern.test(rule.id === 'redos-nested-quantifier' ? text : codeText)) continue;
+        if (isFalsePositive(rule.id, text, isTest)) continue;
         const key = `${path}:${line}:${rule.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -174,6 +187,15 @@ function scanFiles(files, { maxFindings = 10 } = {}) {
     overflowCount: overflow.length, overflowBySeverity };
 }
 
+// Remove regex literals (preceded by :, ,, (, =, [ or return) so a line
+// that defines a detection pattern does not match the pattern it defines.
+// Division is left alone: a slash after an identifier/number/closing
+// bracket is not treated as a regex start.
+function stripRegexLiterals(text) {
+  return String(text || '').replace(
+    /(^|[:=,(\[!&|?{};]|\breturn)\s*\/(?:\\.|[^\/\\\n])+\/[gimsuy]*/g, '$1/…/');
+}
+
 // Inline suppression: `gravion-ignore` silences every rule on the line,
 // `gravion-ignore:<rule-id>` silences one. Suppression is explicit and
 // greppable, never silent configuration drift.
@@ -183,13 +205,17 @@ function suppressionFor(text) {
   return m[1] ? m[1].toLowerCase() : 'all';
 }
 
-const PLACEHOLDER_SECRET = /(example|changeme|change-me|placeholder|your[-_]|xxxx|\.\.\.|<[^>]+>|process\.env|os\.environ|getenv|config\.|settings\.)/i;
+const PLACEHOLDER_SECRET = /(example|changeme|change-me|placeholder|your[-_]|xxxx|\.\.\.|<[^>]+>|process\.env|os\.environ|getenv|config\.|settings\.)|sk-(test|fake|example|dummy)|test[-_](key|secret|token)|fake[-_]|dummy[-_]|1234567890abcdef/i;
 const SANITIZED = /(DOMPurify|sanitize|escapeHtml|encodeURIComponent|textContent)/;
 // Precision guards: patterns that look risky but carry their mitigation
 // on the same line are not findings.
-function isFalsePositive(ruleId, text) {
+function isFalsePositive(ruleId, text, samplePath = false) {
   const t = String(text || '');
   if (ruleId === 'secret-like-assignment' && PLACEHOLDER_SECRET.test(t)) return true;
+  // In test/sample/docs/data paths, sequential sample values are fixtures,
+  // not credentials. The same value in production code still flags.
+  if (ruleId === 'secret-like-assignment' && samplePath &&
+      /(abcdefgh|12345678|87654321|qwerty)/i.test(t)) return true;
   if (ruleId === 'xss-sink' && SANITIZED.test(t)) return true;
   if (ruleId === 'sql-string-building' && /\?|%s|:\w+/.test(t) && !/(\+|\$\{|format\()/.test(t)) return true;
   if (ruleId === 'dynamic-code-eval' && /JSON\.parse/.test(t)) return true;
@@ -198,4 +224,4 @@ function isFalsePositive(ruleId, text) {
   return false;
 }
 
-module.exports = { RULES, addedLineTexts, scanFiles, suppressionFor, isFalsePositive };
+module.exports = { RULES, addedLineTexts, scanFiles, suppressionFor, isFalsePositive, stripRegexLiterals };

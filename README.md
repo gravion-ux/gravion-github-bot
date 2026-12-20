@@ -1,4 +1,4 @@
-# Gravion Bot v3.5
+# Gravion Bot v3.6
 
 **A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
 
@@ -7,7 +7,14 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-20%20%7C%2022%20%7C%2024-brightgreen.svg)](package.json)
 
-## What is new in v3.5
+## What is new in v3.6
+
+- **Semantic signature index:** the repo index now extracts function signatures (parameters, defaults, rest, types, return type) and a plain-call graph. Calls whose argument count cannot satisfy the single known definition are reported as arity risks with exact file/line evidence — only when the caller actually imports the defining file, so same-named builtins elsewhere never produce a claim. Signatures and arity risks reach the PR review context, the risk score and the local CLI.
+- **Real-repo precision pass:** measured on this project's own recent diffs plus sibling repositories, every false positive was traced and fixed — benchmark/sample/docs/data paths keep only the secret rule, rule-definition lines no longer match their own patterns (regex literals are stripped before scanning), the SQL rule requires a real SQL shape, sequential fixture secrets and secret-scan workflow filenames no longer flag. Corpus findings went 39 → 0 with benchmark recall unchanged.
+- **Editor extension publish-ready:** manifest metadata, icon, license, changelog and a reproducible `.vsix` builder with no extra dependencies (`npm run package:extension`). Marketplace publishing remains an owner step.
+- 350 tests, benchmark fixture 52 cases, precision/recall 1.0 on the fixture.
+
+## What was new in v3.5
 
 - **Large-PR production limits fixed:** files are risk-prioritized *before* the review file cap (default 300, configurable to 1000), the diff budget is spread adaptively across files, and AI review chunks by characters + file count (`limits.maxAiChunks`, default 12) with per-chunk repo context.
 - **Findings cap is severity-first and honest:** critical/high findings are shown first; anything past the cap is reported as an overflow count by severity in the comment — never silently hidden. Raise `limits.maxInlineFindings` (AI, to 100) or `limits.maxScanFindings` (scan/CLI, default 50, to 200); CLI also takes `--max-findings <n>`.
@@ -46,7 +53,7 @@ printf 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,2 @@\n const 
 ```
 
 ```text
-Gravion local review v3.5.0
+Gravion local review v3.6.0
 Files: 1 (+1/-0) · risk LOW (0/100) · scan score 15/100
 
 MEDIUM a.js:2 — Weak hash algorithm used

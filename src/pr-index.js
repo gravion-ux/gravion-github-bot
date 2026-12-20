@@ -8,7 +8,7 @@
 // code is read as text only, and every failure degrades to no index
 // instead of blocking the review.
 
-const { buildIndex, blastRadius, callersOf } = require('./repo-index');
+const { buildIndex, blastRadius, callersOf, signatureContext } = require('./repo-index');
 const { isSafeRepoPath, isSensitivePath } = require('./security');
 
 const CODE_EXT = /\.(js|mjs|cjs|ts|tsx|jsx|py|go|rb|php|java|kt|rs|c|h|cpp|cs)$/i;
@@ -75,6 +75,8 @@ async function buildPrIndex({ github, owner, repo, ref, changedPaths = [], symbo
       stats: { ...index.stats, treeTruncated: treeRes.data?.truncated === true },
       blastRadius: blast,
       callersBySymbol,
+      signatures: signatureContext(index, symbols),
+      arityRisks: index.arityRisks.slice(0, 20),
     };
     core.info(JSON.stringify({ event: 'pr_repo_index', files: index.stats.files,
       symbols: index.stats.symbols, edges: index.stats.edges, blast: blast.length }));

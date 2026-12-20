@@ -1,1 +1,69 @@
-{"activationEvents":["onCommand:gravion.reviewDiff"],"categories":["Linters","Other"],"contributes":{"commands":[{"command":"gravion.reviewDiff","title":"Gravion: Review Working Tree Diff"}],"configuration":{"properties":{"gravion.baseRef":{"default":"HEAD","description":"Git ref to diff the working tree against.","type":"string"},"gravion.cliPath":{"default":"gravion","description":"Path to the gravion CLI binary (from the gravionbot package).","type":"string"}},"title":"Gravion Bot Review"}},"description":"Local deterministic diff review from Gravion Bot, inside your editor. No account, no network.","displayName":"Gravion Bot Review","engines":{"vscode":"^1.85.0"},"license":"MIT","main":"./extension.js","name":"gravionbot-review","publisher":"gravion-ux","version":"0.1.0"}
+{
+  "activationEvents": [
+    "onCommand:gravion.reviewDiff"
+  ],
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "gravion.reviewDiff",
+        "title": "Gravion: Review Working Tree Diff"
+      }
+    ],
+    "configuration": {
+      "properties": {
+        "gravion.baseRef": {
+          "default": "HEAD",
+          "description": "Git ref to diff the working tree against.",
+          "type": "string"
+        },
+        "gravion.cliPath": {
+          "default": "gravion",
+          "description": "Path to the gravion CLI binary (from the gravionbot package).",
+          "type": "string"
+        }
+      },
+      "title": "Gravion Bot Review"
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "gravion.reviewDiff"
+        }
+      ]
+    }
+  },
+  "description": "Local deterministic diff review from Gravion Bot, inside your editor. No account, no network.",
+  "displayName": "Gravion Bot Review",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "license": "MIT",
+  "main": "./extension.js",
+  "name": "gravionbot-review",
+  "publisher": "gravion-ux",
+  "version": "0.2.0",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gravion-ux/gravionbot"
+  },
+  "homepage": "https://github.com/gravion-ux/gravionbot",
+  "bugs": {
+    "url": "https://github.com/gravion-ux/gravionbot/issues"
+  },
+  "keywords": [
+    "code review",
+    "security",
+    "lint",
+    "diff",
+    "gravion"
+  ],
+  "galleryBanner": {
+    "color": "#1f2430",
+    "theme": "dark"
+  }
+}

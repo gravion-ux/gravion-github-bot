@@ -401,6 +401,17 @@ async function reviewPullRequest({ github, context, env = process.env, config, c
             }
           }
         }
+        for (const ctx of repoContext) {
+          const sigs = (prIndex.signatures || []).filter((entry) =>
+            (ctx.symbols || []).includes(entry.symbol));
+          if (sigs.length) ctx.signatures = sigs;
+        }
+        if (prIndex.arityRisks?.length) {
+          risk.reasons.push(`${prIndex.arityRisks.length} call(s) do not match the ` +
+            'changed function signature (arity mismatch)');
+          risk.score = Math.min(100, risk.score + 10);
+          risk.level = risk.score >= 60 ? 'high' : risk.score >= 30 ? 'medium' : 'low';
+        }
         if (prIndex.blastRadius.length >= 10) {
           risk.reasons.push(`${prIndex.blastRadius.length} dependent files in blast radius`);
           risk.score = Math.min(100, risk.score + 10);

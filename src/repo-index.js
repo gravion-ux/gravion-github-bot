@@ -8,6 +8,7 @@
 
 const { extractImports, extractSymbols } = require('./context');
 const { isSafeRepoPath } = require('./security');
+const { extractSignatures, extractCalls, arityRisks } = require('./signatures');
 
 const MAX_FILES = 1000;
 const MAX_SYMBOLS_PER_FILE = 50;
@@ -37,6 +38,9 @@ function buildIndex(contents, { maxFiles = MAX_FILES } = {}) {
   const known = new Set(paths);
   const symbols = new Map(); // symbol -> [defining paths]
   const importsOf = new Map(); // path -> [resolved imported paths]
+  const definitions = new Map(); // symbol -> [{path, line, signature, required, max, hasRest}]
+  const callsByPath = {}; // path -> [{name, receiver, argCount, line}]
+  const callEdges = new Map(); // callee symbol -> Set of caller paths
   const dependents = new Map(); // path -> Set of paths importing it
   let edges = 0;
   for (const path of paths) {
@@ -56,9 +60,30 @@ function buildIndex(contents, { maxFiles = MAX_FILES } = {}) {
       }
     }
     importsOf.set(path, [...new Set(resolved)]);
+    for (const sig of extractSignatures(text)) {
+      if (!definitions.has(sig.name)) definitions.set(sig.name, []);
+      if (definitions.get(sig.name).length < 10) {
+        definitions.get(sig.name).push({ path, line: sig.line, kind: sig.kind,
+          signature: sig.signature, required: sig.required, max: sig.max,
+          hasRest: sig.hasRest, returnType: sig.returnType, async: sig.async,
+          params: sig.params });
+      }
+    }
+    const calls = extractCalls(text);
+    callsByPath[path] = calls;
+    for (const call of calls) {
+      if (call.receiver) continue; // method calls are not plain-symbol callers
+      if (!callEdges.has(call.name)) callEdges.set(call.name, new Set());
+      if (callEdges.get(call.name).size < 50) callEdges.get(call.name).add(path);
+    }
   }
-  return { paths, symbols, importsOf, dependents, edges,
-    stats: { files: paths.length, symbols: symbols.size, edges } };
+  const risks = arityRisks(definitions, callsByPath, { importsOf });
+  return { paths, symbols, importsOf, dependents, edges, definitions,
+    callsByPath, callEdges, arityRisks: risks,
+    stats: { files: paths.length, symbols: symbols.size, edges,
+      definitions: [...definitions.values()].reduce((n, d) => n + d.length, 0),
+      callEdges: [...callEdges.values()].reduce((n, c) => n + c.size, 0),
+      arityRisks: risks.length } };
 }
 
 // Transitive dependents of the changed files, bounded by depth and count.
@@ -97,4 +122,24 @@ function callersOf(index, contents, symbol, { maxCallers = 10 } = {}) {
   return callers;
 }
 
-module.exports = { buildIndex, blastRadius, callersOf, resolveImport, MAX_FILES };
+// Signature view for changed symbols: definition + caller paths + arity
+// risks touching those symbols. Bounded and evidence-shaped for prompts
+// and CLI output.
+function signatureContext(index, symbols, { maxSymbols = 12 } = {}) {
+  const out = [];
+  for (const symbol of [...new Set(symbols || [])].slice(0, maxSymbols)) {
+    const defs = index.definitions?.get(symbol) || [];
+    if (!defs.length) continue;
+    out.push({ symbol,
+      definitions: defs.slice(0, 3).map((d) => ({ path: d.path, line: d.line,
+        signature: d.signature, returnType: d.returnType })),
+      callers: [...(index.callEdges?.get(symbol) || [])]
+        .filter((caller) => defs.some((d) => d.path === caller ||
+          (index.importsOf?.get(caller) || []).includes(d.path)))
+        .slice(0, 8),
+      arityRisks: (index.arityRisks || []).filter((r) => r.symbol === symbol) });
+  }
+  return out;
+}
+
+module.exports = { buildIndex, blastRadius, callersOf, resolveImport, signatureContext, MAX_FILES };

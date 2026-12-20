@@ -3,7 +3,14 @@
 const SENSITIVE_PATH = /(^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.pypirc|\.netrc|\.aws|\.ssh|\.kube|\.docker|secrets?(?:[-_.][^/]*)?|credentials?(?:[-_.][^/]*)?|id_(?:rsa|dsa|ecdsa|ed25519))(?:\/|$)|(^|\/)terraform\.tfstate(?:\.backup)?$|\.(?:pem|key|p8|p12|pfx|p7b|p7c|jks|keystore|tfvars|envrc)$|(^|\/)(?:service-account[^/]*\.json|\.git\/config|auth\.json)$/i;
 
 function isSensitivePath(path) {
-  return SENSITIVE_PATH.test(String(path || ''));
+  const p = String(path || '');
+  // CI workflow definitions and secret-scanning tooling config mention
+  // secrets by name; they are not credential files. Real credential
+  // extensions and .env-style names still flag everywhere.
+  if (/^\.github\/workflows\/[^/]+\.ya?ml$/i.test(p) &&
+      !/\.(pem|key|p12|pfx)$/i.test(p)) return false;
+  if (/(^|\/)secrets?[-_.](scan|scanning|lint|check|detection)[^/]*$/i.test(p)) return false;
+  return SENSITIVE_PATH.test(p);
 }
 
 function redactSecrets(value) {
