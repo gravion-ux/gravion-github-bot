@@ -63,7 +63,7 @@ printf 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,2 @@\n const 
 ```
 
 ```text
-Gravion local review v3.7.0
+Gravion local review v3.7.1
 Files: 1 (+1/-0) · risk LOW (0/100) · scan score 15/100
 
 MEDIUM a.js:2 — Weak hash algorithm used

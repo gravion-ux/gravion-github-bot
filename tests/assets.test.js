@@ -34,7 +34,7 @@ test('generated workflow matches the example trigger set', () => {
 
 test('package version is 3.0.0 and check covers new modules', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '3.7.0');
+  assert.equal(pkg.version, '3.7.1');
   assert.ok(pkg.scripts.check.includes('src/commands.js'));
   assert.ok(pkg.scripts.check.includes('src/dashboard.js'));
 });

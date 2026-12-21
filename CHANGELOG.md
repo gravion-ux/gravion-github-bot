@@ -1,5 +1,15 @@
 # Changelog
 
+## v3.7.1 — 2026-12-21
+
+- Changelog now records the v3.7.0 release, which shipped without an entry.
+- Added `CODE_OF_CONDUCT.md`.
+
+## v3.7.0 — 2026-12-20
+
+- Path labels, CODEOWNERS reviewer suggestions, stale-audience detection, type-risk checks, and `init`/`doctor` commands.
+- 361 tests.
+
 ## v3.6.0 — 2026-12-20
 
 - Semantic signature index (`src/signatures.js`): function signatures with
