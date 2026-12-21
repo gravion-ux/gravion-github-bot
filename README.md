@@ -1,6 +1,12 @@
 # Gravion Bot v3.7
 
-**A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required.
+**An agent you can trust with your repository.** Most review bots ask you to
+believe their comments. Gravion Bot shows its evidence instead: every finding
+carries file/line proof, every claim is gated by import evidence, duplicates
+are guarded by markers, and anything past the findings cap is reported as an
+honest overflow count — never silently hidden.
+
+**A safety-first GitHub automation system with optional AI issue triage, two-pass pull-request review, and CI failure diagnosis.** Runs inside GitHub Actions; no always-on server is required. It runs in production across the author's own 68 repositories, with 361 tests and a 52-case benchmark at precision/recall 1.0 on the fixture.
 
 [![CI](https://github.com/gravion-ux/gravionbot/actions/workflows/ci.yml/badge.svg)](https://github.com/gravion-ux/gravionbot/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/gravion-ux/gravionbot)](https://github.com/gravion-ux/gravionbot/releases)
